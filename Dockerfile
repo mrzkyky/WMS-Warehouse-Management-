@@ -3,13 +3,11 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
 
-# Install dependencies (supports repos with or without package-lock.json)
+# Copy package manifests
 COPY package.json package-lock.json* ./
-RUN if [ -f package-lock.json ]; then \
-      npm ci --no-audit --no-fund; \
-    else \
-      npm install --no-audit --no-fund; \
-    fi
+
+# Install dependencies with legacy peer deps to resolve Vite/esbuild peer version differences
+RUN npm install --legacy-peer-deps --no-audit --no-fund
 
 COPY . .
 
