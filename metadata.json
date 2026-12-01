@@ -1,0 +1,10 @@
+{
+  "name": "WMS PUSAT — National Warehouse & Asset Management",
+  "description": "Enterprise National Warehouse, Transaction-Based Inventory Ledger, and Asset Management Platform with Multi-Branch Control and PWA Field Operations.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

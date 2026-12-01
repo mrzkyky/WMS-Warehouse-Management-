@@ -1,0 +1,1727 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdminEmail() {
+      return request.auth != null &&
+        request.auth.token.email == 'opsflowmg@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrapAdminEmail() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isInventoryOperator() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roleId in [
+          'manager', 'staff', 'warehouse_manager', 'warehouse_staff', 'inventory_officer', 'branch_manager'
+        ]
+      );
+    }
+
+    function canApproveStep(requiredRole) {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE' &&
+        (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roleId == requiredRole ||
+          (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roleId == 'spv' && requiredRole in ['spv', 'branch_supervisor']) ||
+          (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roleId == 'manager' && requiredRole in ['manager', 'branch_manager', 'regional_manager', 'warehouse_manager'])
+        )
+      );
+    }
+
+    function canReceiveGoods() {
+      return isInventoryOperator() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roleId in ['spv', 'branch_supervisor']
+      );
+    }
+
+    function isAssetOperator() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roleId in [
+          'manager', 'spv', 'asset_officer', 'warehouse_manager', 'branch_manager', 'regional_manager'
+        ]
+      );
+    }
+
+    function canManageItemMaster() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roleId in [
+          'manager', 'warehouse_manager', 'inventory_officer', 'branch_manager'
+        ]
+      );
+    }
+
+    function canManageWarehouse() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roleId in [
+          'manager', 'warehouse_manager', 'regional_manager', 'branch_manager'
+        ]
+      );
+    }
+
+    function canManageOrgBranch() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roleId in ['manager', 'regional_manager']
+      );
+    }
+
+    function canManageDepartment() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roleId in [
+          'manager', 'regional_manager', 'branch_manager'
+        ]
+      );
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'roleId', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'roleId', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isValidStr(data.email, 5, 160) &&
+        data.roleId in ['super_admin', 'national_admin'] &&
+        isValidStr(data.grantedBy, 1, 128) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'employeeId', 'fullName', 'email', 'roleId', 'roleName',
+          'regionId', 'branchId', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'employeeId', 'fullName', 'email', 'roleId', 'roleName',
+          'regionId', 'branchId', 'warehouseId', 'departmentId', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidStr(data.employeeId, 2, 40) &&
+        isValidStr(data.fullName, 2, 120) &&
+        isValidStr(data.email, 5, 160) &&
+        data.roleId in [
+          'super_admin', 'manager', 'spv', 'staff', 'viewer',
+          'national_admin', 'warehouse_manager', 'warehouse_staff',
+          'regional_manager', 'branch_manager', 'branch_supervisor',
+          'asset_officer', 'inventory_officer', 'auditor'
+        ] &&
+        isValidStr(data.roleName, 2, 60) &&
+        isValidStr(data.regionId, 1, 128) &&
+        isValidStr(data.branchId, 1, 128) &&
+        isValidOptStr(data, 'warehouseId', 128) &&
+        isValidOptStr(data, 'departmentId', 128) &&
+        data.status in ['ACTIVE', 'INACTIVE', 'SUSPENDED'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function inviteIdForAuthEmail() {
+      return 'inv_' + request.auth.token.email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isValidUserInvitation(data) {
+      return data.keys().hasAll([
+          'id', 'email', 'emailLower', 'fullName', 'employeeId',
+          'roleId', 'roleName', 'regionId', 'branchId', 'status',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'email', 'emailLower', 'fullName', 'employeeId',
+          'roleId', 'roleName', 'regionId', 'branchId', 'warehouseId', 'departmentId',
+          'status', 'claimedUid', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.email, 5, 120) &&
+        isValidStr(data.emailLower, 5, 120) &&
+        data.emailLower == data.email.lower() &&
+        data.id == 'inv_' + data.emailLower.replace('[^a-z0-9]', '_') &&
+        isValidStr(data.fullName, 2, 120) &&
+        isValidStr(data.employeeId, 2, 40) &&
+        data.roleId in [
+          'super_admin', 'manager', 'spv', 'staff', 'viewer',
+          'national_admin', 'warehouse_manager', 'warehouse_staff',
+          'regional_manager', 'branch_manager', 'branch_supervisor',
+          'asset_officer', 'inventory_officer', 'auditor'
+        ] &&
+        isValidStr(data.roleName, 2, 60) &&
+        isValidStr(data.regionId, 1, 128) &&
+        isValidStr(data.branchId, 1, 128) &&
+        isValidOptStr(data, 'warehouseId', 128) &&
+        isValidOptStr(data, 'departmentId', 128) &&
+        data.status in ['PENDING', 'CLAIMED', 'REVOKED'] &&
+        isValidOptStr(data, 'claimedUid', 128) &&
+        isValidId(data.createdByUid) &&
+        isValidStr(data.createdByEmail, 5, 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoleDefinition(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'scopeLevel', 'description', 'modules',
+          'canApprove', 'canMutateMaster', 'canAdjustStock', 'status', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'scopeLevel', 'description', 'modules',
+          'canApprove', 'canMutateMaster', 'canAdjustStock', 'status', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.name, 2, 60) &&
+        data.scopeLevel in ['NATIONAL', 'REGIONAL', 'BRANCH', 'WAREHOUSE'] &&
+        isValidStr(data.description, 2, 240) &&
+        data.modules is list && data.modules.size() >= 1 && data.modules.size() <= 20 &&
+        data.modules[0] is string &&
+        data.canApprove is bool &&
+        data.canMutateMaster is bool &&
+        data.canAdjustStock is bool &&
+        data.status in ['ACTIVE', 'INACTIVE'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRegion(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'regionalDirector', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'code', 'name', 'regionalDirector', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 2, 20) &&
+        isValidStr(data.name, 2, 100) &&
+        isValidStr(data.regionalDirector, 2, 100) &&
+        data.status in ['ACTIVE', 'INACTIVE'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll([
+          'id', 'code', 'name', 'orgType', 'regionId', 'regionName',
+          'city', 'address', 'picName', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'code', 'name', 'orgType', 'regionId', 'regionName',
+          'city', 'address', 'picName', 'picPhone', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 2, 24) &&
+        isValidStr(data.name, 2, 120) &&
+        data.orgType in ['HEAD_OFFICE', 'REGIONAL_OFFICE', 'BRANCH_OFFICE', 'OPERATIONAL_UNIT'] &&
+        isValidId(data.regionId) &&
+        isValidStr(data.regionName, 2, 100) &&
+        isValidStr(data.city, 2, 80) &&
+        isValidStr(data.address, 4, 240) &&
+        isValidStr(data.picName, 2, 100) &&
+        isValidOptStr(data, 'picPhone', 30) &&
+        data.status in ['ACTIVE', 'INACTIVE'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDepartment(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'branchId', 'headName', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'code', 'name', 'branchId', 'headName', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 2, 24) &&
+        isValidStr(data.name, 2, 100) &&
+        isValidId(data.branchId) &&
+        isValidStr(data.headName, 2, 100) &&
+        data.status in ['ACTIVE', 'INACTIVE'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWarehouse(data) {
+      return data.keys().hasAll([
+          'id', 'code', 'name', 'warehouseType', 'branchId', 'branchName',
+          'regionId', 'address', 'managerName', 'capacitySqm', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'code', 'name', 'warehouseType', 'branchId', 'branchName',
+          'regionId', 'address', 'managerName', 'capacitySqm', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 2, 24) &&
+        isValidStr(data.name, 2, 120) &&
+        data.warehouseType in ['NATIONAL_WAREHOUSE', 'REGIONAL_WAREHOUSE', 'BRANCH_WAREHOUSE'] &&
+        isValidId(data.branchId) &&
+        isValidStr(data.branchName, 2, 120) &&
+        isValidId(data.regionId) &&
+        isValidStr(data.address, 4, 240) &&
+        isValidStr(data.managerName, 2, 100) &&
+        data.capacitySqm is number && data.capacitySqm >= 0 &&
+        data.status in ['ACTIVE', 'MAINTENANCE', 'INACTIVE'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWarehouseLocation(data) {
+      return data.keys().hasAll([
+          'id', 'warehouseId', 'branchId', 'locationCode', 'zone',
+          'aisle', 'rack', 'bin', 'capacityUnits', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'warehouseId', 'branchId', 'locationCode', 'zone',
+          'aisle', 'rack', 'bin', 'capacityUnits', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.warehouseId) &&
+        isValidId(data.branchId) &&
+        isValidStr(data.locationCode, 2, 40) &&
+        isValidStr(data.zone, 1, 40) &&
+        isValidStr(data.aisle, 1, 20) &&
+        isValidStr(data.rack, 1, 20) &&
+        isValidStr(data.bin, 1, 20) &&
+        data.capacityUnits is number && data.capacityUnits >= 0 &&
+        data.status in ['ACTIVE', 'FULL', 'LOCKED', 'INACTIVE'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidItemCategory(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'categoryType', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'code', 'name', 'categoryType', 'description', 'status', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidStr(data.code, 2, 20) &&
+        isValidStr(data.name, 2, 80) &&
+        data.categoryType in ['INVENTORY', 'ASSET', 'BOTH'] &&
+        isValidOptStr(data, 'description', 200) &&
+        data.status in ['ACTIVE', 'INACTIVE'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidItemMaster(data) {
+      return data.keys().hasAll([
+          'id', 'sku', 'itemCode', 'name', 'categoryId', 'categoryName',
+          'brand', 'unit', 'minStock', 'maxStock', 'unitPrice', 'itemClass',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'sku', 'itemCode', 'name', 'categoryId', 'categoryName',
+          'brand', 'specification', 'unit', 'minStock', 'maxStock', 'unitPrice',
+          'defaultStorageZone', 'itemClass', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.sku, 2, 40) &&
+        isValidStr(data.itemCode, 2, 40) &&
+        isValidStr(data.name, 2, 140) &&
+        isValidId(data.categoryId) &&
+        isValidStr(data.categoryName, 2, 80) &&
+        isValidStr(data.brand, 1, 60) &&
+        isValidOptStr(data, 'specification', 300) &&
+        isValidStr(data.unit, 1, 24) &&
+        data.minStock is number && data.minStock >= 0 &&
+        data.maxStock is number && data.maxStock >= data.minStock &&
+        data.unitPrice is number && data.unitPrice >= 0 &&
+        isValidOptStr(data, 'defaultStorageZone', 40) &&
+        data.itemClass in ['CONSUMABLE', 'MATERIAL', 'ASSET_TRACKED'] &&
+        data.status in ['ACTIVE', 'DISCONTINUED', 'ARCHIVED'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryBalance(data) {
+      return data.keys().hasAll([
+          'id', 'warehouseId', 'warehouseName', 'branchId', 'branchName', 'regionId',
+          'itemId', 'sku', 'itemName', 'categoryId', 'unitPrice',
+          'qtyOnHand', 'qtyReserved', 'qtyDamaged', 'minStock', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'warehouseId', 'warehouseName', 'branchId', 'branchName', 'regionId',
+          'itemId', 'sku', 'itemName', 'categoryId', 'unitPrice',
+          'qtyOnHand', 'qtyReserved', 'qtyDamaged', 'minStock', 'locationCode', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.warehouseId) &&
+        isValidStr(data.warehouseName, 2, 120) &&
+        isValidId(data.branchId) &&
+        isValidStr(data.branchName, 2, 120) &&
+        isValidId(data.regionId) &&
+        isValidId(data.itemId) &&
+        isValidStr(data.sku, 2, 40) &&
+        isValidStr(data.itemName, 2, 140) &&
+        isValidId(data.categoryId) &&
+        data.unitPrice is number && data.unitPrice >= 0 &&
+        data.qtyOnHand is number && data.qtyOnHand >= 0 &&
+        data.qtyReserved is number && data.qtyReserved >= 0 &&
+        data.qtyReserved <= data.qtyOnHand &&
+        data.qtyDamaged is number && data.qtyDamaged >= 0 &&
+        data.minStock is number && data.minStock >= 0 &&
+        isValidOptStr(data, 'locationCode', 40) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'txType', 'warehouseId', 'branchId', 'itemId', 'sku',
+          'qtyDelta', 'balanceBefore', 'balanceAfter', 'referenceNo',
+          'reason', 'actorUid', 'actorEmail', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'txType', 'warehouseId', 'branchId', 'itemId', 'sku',
+          'qtyDelta', 'balanceBefore', 'balanceAfter', 'referenceNo',
+          'reason', 'actorUid', 'actorEmail', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.txType in [
+          'OPENING_BALANCE', 'STOCK_IN', 'STOCK_OUT', 'ADJUSTMENT',
+          'TRANSFER_OUT', 'TRANSFER_IN', 'RESERVATION', 'RELEASE_RESERVATION', 'DAMAGE_WRITE_OFF'
+        ] &&
+        isValidId(data.warehouseId) &&
+        isValidId(data.branchId) &&
+        isValidId(data.itemId) &&
+        isValidStr(data.sku, 2, 40) &&
+        data.qtyDelta is number &&
+        data.balanceBefore is number && data.balanceBefore >= 0 &&
+        data.balanceAfter is number && data.balanceAfter >= 0 &&
+        isValidStr(data.referenceNo, 2, 64) &&
+        isValidStr(data.reason, 2, 240) &&
+        data.actorUid == request.auth.uid &&
+        isValidStr(data.actorEmail, 5, 160) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStockTransfer(data) {
+      return data.keys().hasAll([
+          'id', 'transferNo', 'fromWarehouseId', 'fromWarehouseName', 'fromBranchId',
+          'toWarehouseId', 'toWarehouseName', 'toBranchId',
+          'itemId', 'sku', 'itemName', 'qty', 'status',
+          'requestedByUid', 'requestedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'transferNo', 'fromWarehouseId', 'fromWarehouseName', 'fromBranchId',
+          'toWarehouseId', 'toWarehouseName', 'toBranchId',
+          'itemId', 'sku', 'itemName', 'qty', 'status', 'notes',
+          'requestedByUid', 'requestedByEmail', 'dispatchedByEmail', 'receivedByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.transferNo, 3, 48) &&
+        isValidId(data.fromWarehouseId) &&
+        isValidStr(data.fromWarehouseName, 2, 120) &&
+        isValidId(data.fromBranchId) &&
+        isValidId(data.toWarehouseId) &&
+        isValidStr(data.toWarehouseName, 2, 120) &&
+        isValidId(data.toBranchId) &&
+        data.fromWarehouseId != data.toWarehouseId &&
+        isValidId(data.itemId) &&
+        isValidStr(data.sku, 2, 40) &&
+        isValidStr(data.itemName, 2, 140) &&
+        data.qty is number && data.qty > 0 &&
+        data.status in ['PENDING', 'IN_TRANSIT', 'COMPLETED', 'CANCELLED'] &&
+        isValidOptStr(data, 'notes', 240) &&
+        isValidId(data.requestedByUid) &&
+        isValidStr(data.requestedByEmail, 5, 160) &&
+        isValidOptStr(data, 'dispatchedByEmail', 160) &&
+        isValidOptStr(data, 'receivedByEmail', 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStockOpname(data) {
+      return data.keys().hasAll([
+          'id', 'opnameNo', 'warehouseId', 'warehouseName', 'branchId', 'status',
+          'totalItemsCounted', 'totalVarianceUnits', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'opnameNo', 'warehouseId', 'warehouseName', 'branchId', 'status',
+          'totalItemsCounted', 'totalVarianceUnits', 'notes',
+          'createdByUid', 'createdByEmail', 'reconciledByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.opnameNo, 3, 48) &&
+        isValidId(data.warehouseId) &&
+        isValidStr(data.warehouseName, 2, 120) &&
+        isValidId(data.branchId) &&
+        data.status in ['DRAFT', 'SUBMITTED', 'RECONCILED'] &&
+        data.totalItemsCounted is number && data.totalItemsCounted >= 0 &&
+        data.totalVarianceUnits is number &&
+        isValidOptStr(data, 'notes', 240) &&
+        isValidId(data.createdByUid) &&
+        isValidStr(data.createdByEmail, 5, 160) &&
+        isValidOptStr(data, 'reconciledByEmail', 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStockOpnameItem(data, opnameId) {
+      return data.keys().hasAll([
+          'id', 'opnameId', 'warehouseId', 'branchId', 'itemId', 'sku', 'itemName',
+          'systemQty', 'physicalQty', 'varianceQty', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'opnameId', 'warehouseId', 'branchId', 'itemId', 'sku', 'itemName',
+          'systemQty', 'physicalQty', 'varianceQty', 'notes', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.opnameId == opnameId &&
+        isValidId(data.warehouseId) &&
+        isValidId(data.branchId) &&
+        isValidId(data.itemId) &&
+        isValidStr(data.sku, 2, 40) &&
+        isValidStr(data.itemName, 2, 140) &&
+        data.systemQty is number && data.systemQty >= 0 &&
+        data.physicalQty is number && data.physicalQty >= 0 &&
+        data.varianceQty == data.physicalQty - data.systemQty &&
+        isValidOptStr(data, 'notes', 200) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidApprovalWorkflow(data) {
+      return data.keys().hasAll(['id', 'name', 'steps', 'status', 'updatedByEmail', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'steps', 'status', 'updatedByEmail', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidStr(data.name, 2, 100) &&
+        data.steps is list && data.steps.size() >= 1 && data.steps.size() <= 6 &&
+        data.steps[0] is map &&
+        data.steps[0].roleId is string &&
+        data.steps[0].label is string &&
+        data.status in ['ACTIVE', 'INACTIVE'] &&
+        isValidStr(data.updatedByEmail, 5, 160) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStockRequest(data) {
+      return data.keys().hasAll([
+          'id', 'requestNo', 'branchId', 'branchName', 'regionId',
+          'departmentId', 'departmentName', 'targetWarehouseId', 'targetWarehouseName',
+          'requesterUid', 'requesterName', 'requesterEmail', 'priority', 'status',
+          'reason', 'totalLines', 'totalRequestedQty', 'totalApprovedQty',
+          'approvalChainRoles', 'currentStepIndex', 'currentApproverRole',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'requestNo', 'branchId', 'branchName', 'regionId',
+          'departmentId', 'departmentName', 'targetWarehouseId', 'targetWarehouseName',
+          'requesterUid', 'requesterName', 'requesterEmail', 'priority', 'status',
+          'reason', 'notes', 'totalLines', 'totalRequestedQty', 'totalApprovedQty',
+          'approvalChainRoles', 'currentStepIndex', 'currentApproverRole',
+          'lastDecisionNotes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.requestNo, 3, 48) &&
+        isValidId(data.branchId) &&
+        isValidStr(data.branchName, 2, 120) &&
+        isValidId(data.regionId) &&
+        isValidId(data.departmentId) &&
+        isValidStr(data.departmentName, 2, 100) &&
+        isValidId(data.targetWarehouseId) &&
+        isValidStr(data.targetWarehouseName, 2, 120) &&
+        isValidId(data.requesterUid) &&
+        isValidStr(data.requesterName, 2, 120) &&
+        isValidStr(data.requesterEmail, 5, 160) &&
+        data.priority in ['LOW', 'NORMAL', 'HIGH', 'URGENT'] &&
+        data.status in [
+          'DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'REVISION_REQUIRED',
+          'APPROVED', 'PARTIALLY_APPROVED', 'REJECTED',
+          'PROCESSING', 'READY_TO_SHIP', 'SHIPPED', 'COMPLETED', 'CANCELLED'
+        ] &&
+        isValidStr(data.reason, 2, 400) &&
+        isValidOptStr(data, 'notes', 400) &&
+        data.totalLines is number && data.totalLines >= 1 &&
+        data.totalRequestedQty is number && data.totalRequestedQty >= 1 &&
+        data.totalApprovedQty is number && data.totalApprovedQty >= 0 &&
+        data.approvalChainRoles is list && data.approvalChainRoles.size() >= 1 && data.approvalChainRoles.size() <= 6 &&
+        data.approvalChainRoles[0] is string &&
+        data.currentStepIndex is number && data.currentStepIndex >= 0 && data.currentStepIndex <= 6 &&
+        isValidStr(data.currentApproverRole, 2, 40) &&
+        isValidOptStr(data, 'lastDecisionNotes', 300) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStockRequestItem(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'requestId', 'itemId', 'sku', 'itemName', 'unit',
+          'requestedQty', 'approvedQty', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'requestId', 'itemId', 'sku', 'itemName', 'unit',
+          'requestedQty', 'approvedQty', 'notes', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.requestId == requestId &&
+        isValidId(data.itemId) &&
+        isValidStr(data.sku, 2, 40) &&
+        isValidStr(data.itemName, 2, 140) &&
+        isValidStr(data.unit, 1, 24) &&
+        data.requestedQty is number && data.requestedQty >= 1 &&
+        data.approvedQty is number && data.approvedQty >= 0 && data.approvedQty <= data.requestedQty &&
+        isValidOptStr(data, 'notes', 200) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidApprovalRecord(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'requestId', 'stepOrder', 'stepLabel', 'approverRole',
+          'decision', 'actorUid', 'actorName', 'actorEmail', 'notes', 'decidedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'requestId', 'stepOrder', 'stepLabel', 'approverRole',
+          'decision', 'actorUid', 'actorName', 'actorEmail', 'notes', 'decidedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.requestId == requestId &&
+        data.stepOrder is number && data.stepOrder >= 0 && data.stepOrder <= 6 &&
+        isValidStr(data.stepLabel, 2, 80) &&
+        isValidStr(data.approverRole, 2, 40) &&
+        data.decision in ['SUBMITTED', 'APPROVED', 'PARTIALLY_APPROVED', 'REVISION_REQUIRED', 'REJECTED', 'CANCELLED'] &&
+        data.actorUid == request.auth.uid &&
+        isValidStr(data.actorName, 2, 120) &&
+        isValidStr(data.actorEmail, 5, 160) &&
+        isValidStr(data.notes, 1, 300) &&
+        data.decidedAt is timestamp;
+    }
+
+    function isValidDistributionOrder(data) {
+      return data.keys().hasAll([
+          'id', 'doNo', 'fromWarehouseId', 'fromWarehouseName', 'fromBranchId',
+          'toWarehouseId', 'toWarehouseName', 'toBranchId', 'toBranchName',
+          'suratJalanNo', 'status', 'totalLines', 'totalQty',
+          'issuedByUid', 'issuedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'doNo', 'requestId', 'requestNo',
+          'fromWarehouseId', 'fromWarehouseName', 'fromBranchId',
+          'toWarehouseId', 'toWarehouseName', 'toBranchId', 'toBranchName',
+          'suratJalanNo', 'packingListNo', 'status', 'totalLines', 'totalQty', 'notes',
+          'issuedByUid', 'issuedByEmail', 'pickedByEmail', 'packedByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.doNo, 3, 48) &&
+        isValidOptStr(data, 'requestId', 128) &&
+        isValidOptStr(data, 'requestNo', 48) &&
+        isValidId(data.fromWarehouseId) &&
+        isValidStr(data.fromWarehouseName, 2, 120) &&
+        isValidId(data.fromBranchId) &&
+        isValidId(data.toWarehouseId) &&
+        isValidStr(data.toWarehouseName, 2, 120) &&
+        isValidId(data.toBranchId) &&
+        isValidStr(data.toBranchName, 2, 120) &&
+        data.fromWarehouseId != data.toWarehouseId &&
+        isValidStr(data.suratJalanNo, 3, 48) &&
+        isValidOptStr(data, 'packingListNo', 48) &&
+        data.status in ['ISSUED', 'PICKING', 'PACKED', 'SHIPPED', 'DELIVERED', 'CANCELLED'] &&
+        data.totalLines is number && data.totalLines >= 1 &&
+        data.totalQty is number && data.totalQty >= 1 &&
+        isValidOptStr(data, 'notes', 300) &&
+        isValidId(data.issuedByUid) &&
+        isValidStr(data.issuedByEmail, 5, 160) &&
+        isValidOptStr(data, 'pickedByEmail', 160) &&
+        isValidOptStr(data, 'packedByEmail', 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDistributionItem(data, doId) {
+      return data.keys().hasAll([
+          'id', 'doId', 'itemId', 'sku', 'itemName', 'unit',
+          'locationCode', 'allocatedQty', 'pickedQty', 'packedQty', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'doId', 'itemId', 'sku', 'itemName', 'unit',
+          'locationCode', 'allocatedQty', 'pickedQty', 'packedQty', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.doId == doId &&
+        isValidId(data.itemId) &&
+        isValidStr(data.sku, 2, 40) &&
+        isValidStr(data.itemName, 2, 140) &&
+        isValidStr(data.unit, 1, 24) &&
+        isValidStr(data.locationCode, 1, 40) &&
+        data.allocatedQty is number && data.allocatedQty >= 1 &&
+        data.pickedQty is number && data.pickedQty >= 0 && data.pickedQty <= data.allocatedQty &&
+        data.packedQty is number && data.packedQty >= 0 && data.packedQty <= data.pickedQty &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidShipment(data) {
+      return data.keys().hasAll([
+          'id', 'shipmentNo', 'doId', 'doNo', 'suratJalanNo',
+          'fromWarehouseId', 'fromWarehouseName', 'fromBranchId',
+          'toWarehouseId', 'toWarehouseName', 'toBranchId', 'toBranchName',
+          'carrierName', 'trackingNo', 'status', 'totalQty',
+          'dispatchedByUid', 'dispatchedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'shipmentNo', 'doId', 'doNo', 'requestId', 'suratJalanNo',
+          'fromWarehouseId', 'fromWarehouseName', 'fromBranchId',
+          'toWarehouseId', 'toWarehouseName', 'toBranchId', 'toBranchName',
+          'carrierName', 'trackingNo', 'driverName', 'vehiclePlate', 'estimatedArrival',
+          'status', 'totalQty', 'dispatchedByUid', 'dispatchedByEmail', 'receivedByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.shipmentNo, 3, 48) &&
+        isValidId(data.doId) &&
+        isValidStr(data.doNo, 3, 48) &&
+        isValidOptStr(data, 'requestId', 128) &&
+        isValidStr(data.suratJalanNo, 3, 48) &&
+        isValidId(data.fromWarehouseId) &&
+        isValidStr(data.fromWarehouseName, 2, 120) &&
+        isValidId(data.fromBranchId) &&
+        isValidId(data.toWarehouseId) &&
+        isValidStr(data.toWarehouseName, 2, 120) &&
+        isValidId(data.toBranchId) &&
+        isValidStr(data.toBranchName, 2, 120) &&
+        isValidStr(data.carrierName, 2, 100) &&
+        isValidStr(data.trackingNo, 2, 64) &&
+        isValidOptStr(data, 'driverName', 100) &&
+        isValidOptStr(data, 'vehiclePlate', 24) &&
+        isValidOptStr(data, 'estimatedArrival', 40) &&
+        data.status in ['READY', 'DISPATCHED', 'IN_TRANSIT', 'ARRIVED', 'DELIVERED', 'ISSUE_REPORTED'] &&
+        data.totalQty is number && data.totalQty >= 1 &&
+        isValidId(data.dispatchedByUid) &&
+        isValidStr(data.dispatchedByEmail, 5, 160) &&
+        isValidOptStr(data, 'receivedByEmail', 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidShipmentEvent(data, shipmentId) {
+      return data.keys().hasAll([
+          'id', 'shipmentId', 'eventType', 'location', 'description',
+          'actorUid', 'actorEmail', 'eventAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'shipmentId', 'eventType', 'location', 'description',
+          'actorUid', 'actorEmail', 'eventAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.shipmentId == shipmentId &&
+        data.eventType in ['DISPATCHED', 'IN_TRANSIT', 'ARRIVED', 'DELIVERED', 'ISSUE_REPORTED'] &&
+        isValidStr(data.location, 2, 120) &&
+        isValidStr(data.description, 2, 240) &&
+        data.actorUid == request.auth.uid &&
+        isValidStr(data.actorEmail, 5, 160) &&
+        data.eventAt is timestamp;
+    }
+
+    function isValidGoodsReceipt(data) {
+      return data.keys().hasAll([
+          'id', 'receiptNo', 'receiptType', 'warehouseId', 'warehouseName', 'branchId',
+          'sourceRefNo', 'status', 'totalExpectedQty', 'totalReceivedQty', 'totalDamagedQty',
+          'receivedByUid', 'receivedByEmail', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'receiptNo', 'receiptType', 'doId', 'doNo', 'shipmentId', 'shipmentNo', 'requestId',
+          'warehouseId', 'warehouseName', 'branchId', 'sourceRefNo', 'status',
+          'totalExpectedQty', 'totalReceivedQty', 'totalDamagedQty', 'discrepancyNotes',
+          'receivedByUid', 'receivedByEmail', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.receiptNo, 3, 48) &&
+        data.receiptType in ['BRANCH_DISTRIBUTION', 'WAREHOUSE_INBOUND'] &&
+        isValidOptStr(data, 'doId', 128) &&
+        isValidOptStr(data, 'doNo', 48) &&
+        isValidOptStr(data, 'shipmentId', 128) &&
+        isValidOptStr(data, 'shipmentNo', 48) &&
+        isValidOptStr(data, 'requestId', 128) &&
+        isValidId(data.warehouseId) &&
+        isValidStr(data.warehouseName, 2, 120) &&
+        isValidId(data.branchId) &&
+        isValidStr(data.sourceRefNo, 2, 64) &&
+        data.status in ['RECEIVED', 'DISCREPANCY_REPORTED'] &&
+        data.totalExpectedQty is number && data.totalExpectedQty >= 1 &&
+        data.totalReceivedQty is number && data.totalReceivedQty >= 0 &&
+        data.totalDamagedQty is number && data.totalDamagedQty >= 0 &&
+        isValidOptStr(data, 'discrepancyNotes', 300) &&
+        data.receivedByUid == request.auth.uid &&
+        isValidStr(data.receivedByEmail, 5, 160) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGoodsReceiptItem(data, receiptId) {
+      return data.keys().hasAll([
+          'id', 'receiptId', 'itemId', 'sku', 'itemName', 'unit',
+          'expectedQty', 'receivedQty', 'damagedQty', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'receiptId', 'itemId', 'sku', 'itemName', 'unit',
+          'expectedQty', 'receivedQty', 'damagedQty', 'conditionNotes', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.receiptId == receiptId &&
+        isValidId(data.itemId) &&
+        isValidStr(data.sku, 2, 40) &&
+        isValidStr(data.itemName, 2, 140) &&
+        isValidStr(data.unit, 1, 24) &&
+        data.expectedQty is number && data.expectedQty >= 1 &&
+        data.receivedQty is number && data.receivedQty >= 0 &&
+        data.damagedQty is number && data.damagedQty >= 0 &&
+        (data.receivedQty + data.damagedQty) <= data.expectedQty &&
+        isValidOptStr(data, 'conditionNotes', 200) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAsset(data) {
+      return data.keys().hasAll([
+          'id', 'assetCode', 'name', 'categoryId', 'categoryName', 'brand', 'model',
+          'serialNumber', 'qrPayload', 'purchaseDate', 'purchasePrice', 'condition', 'status',
+          'branchId', 'branchName', 'regionId', 'locationLabel',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'assetCode', 'name', 'categoryId', 'categoryName', 'brand', 'model',
+          'serialNumber', 'qrPayload', 'purchaseDate', 'purchasePrice', 'condition', 'status',
+          'branchId', 'branchName', 'regionId', 'departmentId', 'departmentName',
+          'warehouseId', 'locationLabel', 'custodianName', 'custodianEmail',
+          'warrantyUntil', 'warrantyProvider', 'documentRef', 'notes',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.assetCode, 3, 48) &&
+        isValidStr(data.name, 2, 140) &&
+        isValidId(data.categoryId) &&
+        isValidStr(data.categoryName, 2, 80) &&
+        isValidStr(data.brand, 1, 60) &&
+        isValidStr(data.model, 1, 80) &&
+        isValidStr(data.serialNumber, 2, 80) &&
+        isValidStr(data.qrPayload, 4, 240) &&
+        isValidStr(data.purchaseDate, 8, 20) &&
+        data.purchasePrice is number && data.purchasePrice >= 0 &&
+        data.condition in ['GOOD', 'FAIR', 'POOR', 'DAMAGED'] &&
+        data.status in ['AVAILABLE', 'ASSIGNED', 'IN_USE', 'UNDER_MAINTENANCE', 'DAMAGED', 'LOST', 'DISPOSED'] &&
+        isValidId(data.branchId) &&
+        isValidStr(data.branchName, 2, 120) &&
+        isValidId(data.regionId) &&
+        isValidOptStr(data, 'departmentId', 64) &&
+        isValidOptStr(data, 'departmentName', 100) &&
+        isValidOptStr(data, 'warehouseId', 64) &&
+        isValidStr(data.locationLabel, 2, 120) &&
+        isValidOptStr(data, 'custodianName', 120) &&
+        isValidOptStr(data, 'custodianEmail', 160) &&
+        isValidOptStr(data, 'warrantyUntil', 20) &&
+        isValidOptStr(data, 'warrantyProvider', 100) &&
+        isValidOptStr(data, 'documentRef', 160) &&
+        isValidOptStr(data, 'notes', 300) &&
+        isValidId(data.createdByUid) &&
+        isValidStr(data.createdByEmail, 5, 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAssetAssignment(data) {
+      return data.keys().hasAll([
+          'id', 'handoverNo', 'assetId', 'assetCode', 'assetName', 'serialNumber',
+          'assignmentType', 'fromBranchId', 'fromBranchName', 'toBranchId', 'toBranchName',
+          'toLocationLabel', 'toCustodian', 'actorUid', 'actorEmail', 'assignedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'handoverNo', 'assetId', 'assetCode', 'assetName', 'serialNumber',
+          'assignmentType', 'fromBranchId', 'fromBranchName', 'toBranchId', 'toBranchName',
+          'toDepartmentId', 'toDepartmentName', 'toWarehouseId', 'toLocationLabel',
+          'fromCustodian', 'toCustodian', 'toCustodianEmail', 'notes',
+          'actorUid', 'actorEmail', 'assignedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.handoverNo, 3, 48) &&
+        isValidId(data.assetId) &&
+        isValidStr(data.assetCode, 3, 48) &&
+        isValidStr(data.assetName, 2, 140) &&
+        isValidStr(data.serialNumber, 2, 80) &&
+        data.assignmentType in ['ASSIGN', 'TRANSFER', 'RETURN'] &&
+        isValidId(data.fromBranchId) &&
+        isValidStr(data.fromBranchName, 2, 120) &&
+        isValidId(data.toBranchId) &&
+        isValidStr(data.toBranchName, 2, 120) &&
+        isValidOptStr(data, 'toDepartmentId', 64) &&
+        isValidOptStr(data, 'toDepartmentName', 100) &&
+        isValidOptStr(data, 'toWarehouseId', 64) &&
+        isValidStr(data.toLocationLabel, 2, 120) &&
+        isValidOptStr(data, 'fromCustodian', 120) &&
+        isValidStr(data.toCustodian, 2, 120) &&
+        isValidOptStr(data, 'toCustodianEmail', 160) &&
+        isValidOptStr(data, 'notes', 300) &&
+        data.actorUid == request.auth.uid &&
+        isValidStr(data.actorEmail, 5, 160) &&
+        data.assignedAt is timestamp;
+    }
+
+    function isValidMaintenanceRecord(data) {
+      return data.keys().hasAll([
+          'id', 'ticketNo', 'assetId', 'assetCode', 'assetName', 'serialNumber',
+          'branchId', 'branchName', 'maintenanceType', 'priority', 'scheduledDate',
+          'vendorName', 'issueDescription', 'estimatedCost', 'actualCost', 'status',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ticketNo', 'assetId', 'assetCode', 'assetName', 'serialNumber',
+          'branchId', 'branchName', 'maintenanceType', 'priority', 'scheduledDate',
+          'completedDate', 'vendorName', 'technicianName', 'issueDescription',
+          'resolutionNotes', 'estimatedCost', 'actualCost', 'status',
+          'createdByUid', 'createdByEmail', 'completedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.ticketNo, 3, 48) &&
+        isValidId(data.assetId) &&
+        isValidStr(data.assetCode, 3, 48) &&
+        isValidStr(data.assetName, 2, 140) &&
+        isValidStr(data.serialNumber, 2, 80) &&
+        isValidId(data.branchId) &&
+        isValidStr(data.branchName, 2, 120) &&
+        data.maintenanceType in ['PREVENTIVE', 'REPAIR', 'CALIBRATION', 'INSPECTION'] &&
+        data.priority in ['LOW', 'NORMAL', 'HIGH', 'URGENT'] &&
+        isValidStr(data.scheduledDate, 8, 20) &&
+        isValidOptStr(data, 'completedDate', 20) &&
+        isValidStr(data.vendorName, 2, 120) &&
+        isValidOptStr(data, 'technicianName', 100) &&
+        isValidStr(data.issueDescription, 3, 300) &&
+        isValidOptStr(data, 'resolutionNotes', 300) &&
+        data.estimatedCost is number && data.estimatedCost >= 0 &&
+        data.actualCost is number && data.actualCost >= 0 &&
+        data.status in ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'] &&
+        isValidId(data.createdByUid) &&
+        isValidStr(data.createdByEmail, 5, 160) &&
+        isValidOptStr(data, 'completedByEmail', 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationRecord(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'message', 'severity', 'category',
+          'targetBranchId', 'linkModule', 'status',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'message', 'severity', 'category',
+          'targetBranchId', 'linkModule', 'status',
+          'createdByUid', 'createdByEmail', 'acknowledgedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.title, 2, 140) &&
+        isValidStr(data.message, 2, 400) &&
+        data.severity in ['INFO', 'WARNING', 'CRITICAL'] &&
+        data.category in ['STOCK', 'APPROVAL', 'SHIPMENT', 'ASSET', 'SYSTEM'] &&
+        isValidStr(data.targetBranchId, 1, 64) &&
+        isValidStr(data.linkModule, 2, 64) &&
+        data.status in ['UNREAD', 'READ', 'RESOLVED'] &&
+        isValidId(data.createdByUid) &&
+        isValidStr(data.createdByEmail, 5, 160) &&
+        isValidOptStr(data, 'acknowledgedByEmail', 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'id', 'module', 'action', 'entityType', 'entityId',
+          'branchId', 'summary', 'actorUid', 'actorEmail', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'module', 'action', 'entityType', 'entityId',
+          'branchId', 'summary', 'beforeSummary', 'afterSummary',
+          'actorUid', 'actorEmail', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.module, 2, 40) &&
+        data.action in ['CREATE', 'UPDATE', 'SOFT_DELETE', 'ROLE_CHANGE', 'STOCK_TX', 'BOOTSTRAP'] &&
+        isValidStr(data.entityType, 2, 40) &&
+        isValidId(data.entityId) &&
+        isValidStr(data.branchId, 1, 64) &&
+        isValidStr(data.summary, 2, 240) &&
+        isValidOptStr(data, 'beforeSummary', 400) &&
+        isValidOptStr(data, 'afterSummary', 400) &&
+        data.actorUid == request.auth.uid &&
+        isValidStr(data.actorEmail, 5, 160) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (isBootstrapAdminEmail() || resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId) && isSignedIn() && isValidAdminUser(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        (
+          (isBootstrapAdminEmail() && userId == request.auth.uid && incoming().roleId == 'super_admin') ||
+          isAdmin() ||
+          (
+            userId == request.auth.uid &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            incoming().roleId in ['super_admin', 'national_admin'] &&
+            exists(/databases/$(database)/documents/user_invitations/$(inviteIdForAuthEmail())) &&
+            get(/databases/$(database)/documents/user_invitations/$(inviteIdForAuthEmail())).data.status == 'PENDING' &&
+            get(/databases/$(database)/documents/user_invitations/$(inviteIdForAuthEmail())).data.roleId == incoming().roleId
+          )
+        );
+      allow update, delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (isBootstrapAdminEmail() || resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            userId == request.auth.uid &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            incoming().roleId == 'viewer' &&
+            incoming().status == 'ACTIVE'
+          ) ||
+          (
+            userId == request.auth.uid &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            incoming().status == 'ACTIVE' &&
+            exists(/databases/$(database)/documents/user_invitations/$(inviteIdForAuthEmail())) &&
+            get(/databases/$(database)/documents/user_invitations/$(inviteIdForAuthEmail())).data.status == 'PENDING' &&
+            get(/databases/$(database)/documents/user_invitations/$(inviteIdForAuthEmail())).data.roleId == incoming().roleId
+          )
+        );
+      allow update: if isValidId(userId) && isSignedIn() && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'updatedAt'])
+          ) ||
+          (
+            userId == request.auth.uid &&
+            exists(/databases/$(database)/documents/user_invitations/$(inviteIdForAuthEmail())) &&
+            get(/databases/$(database)/documents/user_invitations/$(inviteIdForAuthEmail())).data.status == 'PENDING' &&
+            get(/databases/$(database)/documents/user_invitations/$(inviteIdForAuthEmail())).data.roleId == incoming().roleId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'employeeId', 'fullName', 'roleId', 'roleName',
+              'regionId', 'branchId', 'warehouseId', 'departmentId', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /user_invitations/{inviteId} {
+      allow get: if isValidId(inviteId) && isSignedIn() && (isAdmin() || inviteId == inviteIdForAuthEmail());
+      allow list: if isSignedIn() && (isBootstrapAdminEmail() || resource.data.createdByUid == request.auth.uid);
+      allow create: if isValidId(inviteId) && isAdmin() && isValidUserInvitation(incoming()) &&
+        incoming().id == inviteId &&
+        incoming().status == 'PENDING' &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(inviteId) && isSignedIn() && isValidUserInvitation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().email == existing().email &&
+        incoming().emailLower == existing().emailLower &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            inviteId == inviteIdForAuthEmail() &&
+            existing().status == 'PENDING' &&
+            existing().emailLower == request.auth.token.email.lower() &&
+            incoming().status == 'CLAIMED' &&
+            incoming().claimedUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedUid', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /roles/{roleId} {
+      allow get: if isValidId(roleId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['ACTIVE', 'INACTIVE'];
+      allow create: if isValidId(roleId) && isAdmin() && isValidRoleDefinition(incoming()) &&
+        incoming().id == roleId &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(roleId) && isAdmin() && isValidRoleDefinition(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'scopeLevel', 'description', 'modules',
+          'canApprove', 'canMutateMaster', 'canAdjustStock', 'status', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /regions/{regionId} {
+      allow get: if isValidId(regionId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['ACTIVE', 'INACTIVE'];
+      allow create: if isValidId(regionId) && isAdmin() && isValidRegion(incoming()) &&
+        incoming().id == regionId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(regionId) && isAdmin() && isValidRegion(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'regionalDirector', 'status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /branches/{branchId} {
+      allow get: if isValidId(branchId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['ACTIVE', 'INACTIVE'];
+      allow create: if isValidId(branchId) && canManageOrgBranch() && isValidBranch(incoming()) &&
+        incoming().id == branchId &&
+        exists(/databases/$(database)/documents/regions/$(incoming().regionId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(branchId) && canManageOrgBranch() && isValidBranch(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'name', 'orgType', 'regionId', 'regionName',
+          'city', 'address', 'picName', 'picPhone', 'status', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /departments/{departmentId} {
+      allow get: if isValidId(departmentId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['ACTIVE', 'INACTIVE'];
+      allow create: if isValidId(departmentId) && canManageDepartment() && isValidDepartment(incoming()) &&
+        incoming().id == departmentId &&
+        exists(/databases/$(database)/documents/branches/$(incoming().branchId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(departmentId) && canManageDepartment() && isValidDepartment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'branchId', 'headName', 'status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /warehouses/{warehouseId} {
+      allow get: if isValidId(warehouseId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['ACTIVE', 'MAINTENANCE', 'INACTIVE'];
+      allow create: if isValidId(warehouseId) && canManageWarehouse() && isValidWarehouse(incoming()) &&
+        incoming().id == warehouseId &&
+        exists(/databases/$(database)/documents/branches/$(incoming().branchId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(warehouseId) && canManageWarehouse() && isValidWarehouse(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'name', 'warehouseType', 'branchId', 'branchName',
+          'regionId', 'address', 'managerName', 'capacitySqm', 'status', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /warehouse_locations/{locationId} {
+      allow get: if isValidId(locationId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['ACTIVE', 'FULL', 'LOCKED', 'INACTIVE'];
+      allow create: if isValidId(locationId) && canManageWarehouse() && isValidWarehouseLocation(incoming()) &&
+        incoming().id == locationId &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().warehouseId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(locationId) && canManageWarehouse() && isValidWarehouseLocation(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'warehouseId', 'branchId', 'locationCode', 'zone',
+          'aisle', 'rack', 'bin', 'capacityUnits', 'status', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /item_categories/{categoryId} {
+      allow get: if isValidId(categoryId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['ACTIVE', 'INACTIVE'];
+      allow create: if isValidId(categoryId) && canManageItemMaster() && isValidItemCategory(incoming()) &&
+        incoming().id == categoryId &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(categoryId) && canManageItemMaster() && isValidItemCategory(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'categoryType', 'description', 'status']);
+      allow delete: if false;
+    }
+
+    match /items/{itemId} {
+      allow get: if isValidId(itemId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['ACTIVE', 'DISCONTINUED', 'ARCHIVED'];
+      allow create: if isValidId(itemId) && canManageItemMaster() && isValidItemMaster(incoming()) &&
+        incoming().id == itemId &&
+        exists(/databases/$(database)/documents/item_categories/$(incoming().categoryId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(itemId) && canManageItemMaster() && isValidItemMaster(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'sku', 'itemCode', 'name', 'categoryId', 'categoryName',
+          'brand', 'specification', 'unit', 'minStock', 'maxStock', 'unitPrice',
+          'defaultStorageZone', 'itemClass', 'status', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Inventory Balances (Ledger-backed, non-negative, inter-branch readable)
+    match /inventory_balances/{balanceId} {
+      allow get: if isValidId(balanceId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.qtyOnHand >= 0;
+      allow create: if isValidId(balanceId) && isValidInventoryBalance(incoming()) &&
+        incoming().id == balanceId &&
+        incoming().updatedAt == request.time &&
+        (
+          isInventoryOperator() ||
+          (canReceiveGoods() && incoming().qtyReserved == 0)
+        );
+      allow update: if isValidId(balanceId) && isValidInventoryBalance(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().warehouseId == existing().warehouseId &&
+        incoming().itemId == existing().itemId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'qtyOnHand', 'qtyReserved', 'qtyDamaged', 'locationCode', 'unitPrice', 'minStock', 'updatedAt'
+        ]) &&
+        (
+          isInventoryOperator() ||
+          (canReceiveGoods() && incoming().qtyOnHand >= existing().qtyOnHand && incoming().qtyReserved == existing().qtyReserved)
+        );
+      allow delete: if false;
+    }
+
+    // Inventory Transactions (Append-only immutable ledger)
+    match /inventory_transactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.balanceAfter >= 0;
+      allow create: if isValidId(txId) && isValidInventoryTransaction(incoming()) &&
+        incoming().id == txId &&
+        incoming().createdAt == request.time &&
+        (
+          isInventoryOperator() ||
+          (canReceiveGoods() && incoming().txType == 'TRANSFER_IN')
+        );
+      allow update, delete: if false;
+    }
+
+    // Stock Transfers (Phase 2)
+    match /stock_transfers/{transferId} {
+      allow get: if isValidId(transferId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['PENDING', 'IN_TRANSIT', 'COMPLETED', 'CANCELLED'];
+      allow create: if isValidId(transferId) && isInventoryOperator() && isValidStockTransfer(incoming()) &&
+        incoming().id == transferId &&
+        incoming().status == 'PENDING' &&
+        incoming().requestedByUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().fromWarehouseId)) &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().toWarehouseId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(transferId) && isInventoryOperator() && isValidStockTransfer(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().transferNo == existing().transferNo &&
+        incoming().fromWarehouseId == existing().fromWarehouseId &&
+        incoming().toWarehouseId == existing().toWarehouseId &&
+        incoming().itemId == existing().itemId &&
+        incoming().qty == existing().qty &&
+        incoming().requestedByUid == existing().requestedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        !(existing().status in ['COMPLETED', 'CANCELLED']) &&
+        (
+          (existing().status == 'PENDING' && incoming().status == 'IN_TRANSIT' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'dispatchedByEmail', 'updatedAt'])) ||
+          (existing().status == 'PENDING' && incoming().status == 'CANCELLED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])) ||
+          (existing().status == 'IN_TRANSIT' && incoming().status == 'COMPLETED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receivedByEmail', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Stock Opnames (Phase 2)
+    match /stock_opnames/{opnameId} {
+      allow get: if isValidId(opnameId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['DRAFT', 'SUBMITTED', 'RECONCILED'];
+      allow create: if isValidId(opnameId) && isInventoryOperator() && isValidStockOpname(incoming()) &&
+        incoming().id == opnameId &&
+        incoming().status == 'DRAFT' &&
+        incoming().createdByUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().warehouseId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(opnameId) && isInventoryOperator() && isValidStockOpname(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().opnameNo == existing().opnameNo &&
+        incoming().warehouseId == existing().warehouseId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status != 'RECONCILED' &&
+        (
+          (existing().status in ['DRAFT', 'SUBMITTED'] && incoming().status in ['DRAFT', 'SUBMITTED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'totalItemsCounted', 'totalVarianceUnits', 'notes', 'updatedAt'])) ||
+          (existing().status in ['DRAFT', 'SUBMITTED'] && incoming().status == 'RECONCILED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'totalItemsCounted', 'totalVarianceUnits', 'reconciledByEmail', 'updatedAt']))
+        );
+      allow delete: if false;
+
+      match /items/{lineId} {
+        allow get: if isValidId(opnameId) && isValidId(lineId) && isSignedIn();
+        allow list: if isSignedIn() && resource.data.opnameId == opnameId;
+        allow create: if isValidId(opnameId) && isValidId(lineId) && isInventoryOperator() &&
+          isValidStockOpnameItem(incoming(), opnameId) &&
+          incoming().id == lineId &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(opnameId) && isValidId(lineId) && isInventoryOperator() &&
+          isValidStockOpnameItem(incoming(), opnameId) &&
+          incoming().id == existing().id &&
+          incoming().opnameId == existing().opnameId &&
+          incoming().itemId == existing().itemId &&
+          get(/databases/$(database)/documents/stock_opnames/$(opnameId)).data.status != 'RECONCILED' &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['physicalQty', 'varianceQty', 'notes', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    // Approval Workflows (Phase 3)
+    match /approval_workflows/{workflowId} {
+      allow get: if isValidId(workflowId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['ACTIVE', 'INACTIVE'];
+      allow create: if isValidId(workflowId) && isAdmin() && isValidApprovalWorkflow(incoming()) &&
+        incoming().id == workflowId &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(workflowId) && isAdmin() && isValidApprovalWorkflow(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'steps', 'status', 'updatedByEmail', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Stock Requests & Multi-Tier Approvals (Phase 3)
+    match /requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.totalLines >= 1;
+      allow create: if isValidId(requestId) && isSignedIn() && isValidStockRequest(incoming()) &&
+        incoming().id == requestId &&
+        incoming().requesterUid == request.auth.uid &&
+        incoming().status in ['DRAFT', 'SUBMITTED'] &&
+        exists(/databases/$(database)/documents/branches/$(incoming().branchId)) &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().targetWarehouseId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId) && isSignedIn() && isValidStockRequest(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().requestNo == existing().requestNo &&
+        incoming().branchId == existing().branchId &&
+        incoming().regionId == existing().regionId &&
+        incoming().requesterUid == existing().requesterUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        !(existing().status in ['REJECTED', 'CANCELLED', 'COMPLETED']) &&
+        (
+          (
+            (existing().requesterUid == request.auth.uid || isAdmin()) &&
+            existing().status in ['DRAFT', 'REVISION_REQUIRED'] &&
+            incoming().status in ['DRAFT', 'SUBMITTED', 'CANCELLED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'departmentId', 'departmentName', 'targetWarehouseId', 'targetWarehouseName',
+              'priority', 'status', 'reason', 'notes', 'totalLines', 'totalRequestedQty',
+              'totalApprovedQty', 'approvalChainRoles', 'currentStepIndex',
+              'currentApproverRole', 'lastDecisionNotes', 'updatedAt'
+            ])
+          ) ||
+          (
+            (existing().requesterUid == request.auth.uid || isAdmin()) &&
+            existing().status in ['SUBMITTED', 'UNDER_REVIEW'] &&
+            incoming().status == 'CANCELLED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'currentApproverRole', 'lastDecisionNotes', 'updatedAt'
+            ])
+          ) ||
+          (
+            canApproveStep(existing().currentApproverRole) &&
+            existing().status in ['SUBMITTED', 'UNDER_REVIEW'] &&
+            incoming().status in ['UNDER_REVIEW', 'APPROVED', 'PARTIALLY_APPROVED', 'REVISION_REQUIRED', 'REJECTED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'totalApprovedQty', 'currentStepIndex',
+              'currentApproverRole', 'lastDecisionNotes', 'updatedAt'
+            ])
+          ) ||
+          (
+            canReceiveGoods() &&
+            existing().status in ['APPROVED', 'PARTIALLY_APPROVED', 'PROCESSING', 'READY_TO_SHIP', 'SHIPPED'] &&
+            incoming().status in ['PROCESSING', 'READY_TO_SHIP', 'SHIPPED', 'COMPLETED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+
+      match /items/{lineId} {
+        allow get: if isValidId(requestId) && isValidId(lineId) && isSignedIn();
+        allow list: if isSignedIn() && resource.data.requestId == requestId;
+        allow create: if isValidId(requestId) && isValidId(lineId) && isSignedIn() &&
+          isValidStockRequestItem(incoming(), requestId) &&
+          incoming().id == lineId &&
+          incoming().updatedAt == request.time &&
+          (getAfter(/databases/$(database)/documents/requests/$(requestId)).data.requesterUid == request.auth.uid || isAdmin());
+        allow update: if isValidId(requestId) && isValidId(lineId) && isSignedIn() &&
+          isValidStockRequestItem(incoming(), requestId) &&
+          incoming().id == existing().id &&
+          incoming().requestId == existing().requestId &&
+          incoming().itemId == existing().itemId &&
+          incoming().updatedAt == request.time &&
+          (
+            (
+              get(/databases/$(database)/documents/requests/$(requestId)).data.status in ['DRAFT', 'REVISION_REQUIRED'] &&
+              (get(/databases/$(database)/documents/requests/$(requestId)).data.requesterUid == request.auth.uid || isAdmin()) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['requestedQty', 'approvedQty', 'notes', 'updatedAt'])
+            ) ||
+            (
+              get(/databases/$(database)/documents/requests/$(requestId)).data.status in ['SUBMITTED', 'UNDER_REVIEW'] &&
+              canApproveStep(get(/databases/$(database)/documents/requests/$(requestId)).data.currentApproverRole) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['approvedQty', 'notes', 'updatedAt'])
+            )
+          );
+        allow delete: if false;
+      }
+
+      match /approvals/{approvalId} {
+        allow get: if isValidId(requestId) && isValidId(approvalId) && isSignedIn();
+        allow list: if isSignedIn() && resource.data.requestId == requestId;
+        allow create: if isValidId(requestId) && isValidId(approvalId) && isSignedIn() &&
+          isValidApprovalRecord(incoming(), requestId) &&
+          incoming().id == approvalId &&
+          incoming().decidedAt == request.time &&
+          (exists(/databases/$(database)/documents/requests/$(requestId)) ||
+            existsAfter(/databases/$(database)/documents/requests/$(requestId)));
+        allow update, delete: if false;
+      }
+    }
+
+    // Distribution Orders & Picking/Packing (Phase 4)
+    match /distribution_orders/{doId} {
+      allow get: if isValidId(doId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.totalLines >= 1;
+      allow create: if isValidId(doId) && isInventoryOperator() && isValidDistributionOrder(incoming()) &&
+        incoming().id == doId &&
+        incoming().status == 'ISSUED' &&
+        incoming().issuedByUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().fromWarehouseId)) &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().toWarehouseId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(doId) && isValidDistributionOrder(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().doNo == existing().doNo &&
+        incoming().suratJalanNo == existing().suratJalanNo &&
+        incoming().fromWarehouseId == existing().fromWarehouseId &&
+        incoming().toWarehouseId == existing().toWarehouseId &&
+        incoming().issuedByUid == existing().issuedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        !(existing().status in ['DELIVERED', 'CANCELLED']) &&
+        (
+          (
+            isInventoryOperator() &&
+            existing().status == 'ISSUED' &&
+            incoming().status == 'PICKING' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'pickedByEmail', 'updatedAt'])
+          ) ||
+          (
+            isInventoryOperator() &&
+            existing().status in ['ISSUED', 'PICKING'] &&
+            incoming().status == 'PACKED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'packingListNo', 'pickedByEmail', 'packedByEmail', 'updatedAt'])
+          ) ||
+          (
+            isInventoryOperator() &&
+            existing().status in ['ISSUED', 'PICKING', 'PACKED'] &&
+            incoming().status == 'CANCELLED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+          ) ||
+          (
+            isInventoryOperator() &&
+            existing().status in ['ISSUED', 'PICKING', 'PACKED'] &&
+            incoming().status == 'SHIPPED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            canReceiveGoods() &&
+            existing().status == 'SHIPPED' &&
+            incoming().status == 'DELIVERED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+
+      match /items/{lineId} {
+        allow get: if isValidId(doId) && isValidId(lineId) && isSignedIn();
+        allow list: if isSignedIn() && resource.data.doId == doId;
+        allow create: if isValidId(doId) && isValidId(lineId) && isInventoryOperator() &&
+          isValidDistributionItem(incoming(), doId) &&
+          incoming().id == lineId &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/distribution_orders/$(doId));
+        allow update: if isValidId(doId) && isValidId(lineId) && isInventoryOperator() &&
+          isValidDistributionItem(incoming(), doId) &&
+          incoming().id == existing().id &&
+          incoming().doId == existing().doId &&
+          incoming().itemId == existing().itemId &&
+          get(/databases/$(database)/documents/distribution_orders/$(doId)).data.status in ['ISSUED', 'PICKING'] &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['locationCode', 'pickedQty', 'packedQty', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    // Shipments & Live Tracking Events (Phase 4)
+    match /shipments/{shipmentId} {
+      allow get: if isValidId(shipmentId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['READY', 'DISPATCHED', 'IN_TRANSIT', 'ARRIVED', 'DELIVERED', 'ISSUE_REPORTED'];
+      allow create: if isValidId(shipmentId) && isInventoryOperator() && isValidShipment(incoming()) &&
+        incoming().id == shipmentId &&
+        incoming().status in ['READY', 'DISPATCHED'] &&
+        incoming().dispatchedByUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/distribution_orders/$(incoming().doId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(shipmentId) && isValidShipment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().shipmentNo == existing().shipmentNo &&
+        incoming().doId == existing().doId &&
+        incoming().fromWarehouseId == existing().fromWarehouseId &&
+        incoming().toWarehouseId == existing().toWarehouseId &&
+        incoming().dispatchedByUid == existing().dispatchedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status != 'DELIVERED' &&
+        (
+          (
+            canReceiveGoods() &&
+            incoming().status in ['DISPATCHED', 'IN_TRANSIT', 'ARRIVED', 'ISSUE_REPORTED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            canReceiveGoods() &&
+            incoming().status == 'DELIVERED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receivedByEmail', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+
+      match /events/{eventId} {
+        allow get: if isValidId(shipmentId) && isValidId(eventId) && isSignedIn();
+        allow list: if isSignedIn() && resource.data.shipmentId == shipmentId;
+        allow create: if isValidId(shipmentId) && isValidId(eventId) && canReceiveGoods() &&
+          isValidShipmentEvent(incoming(), shipmentId) &&
+          incoming().id == eventId &&
+          incoming().eventAt == request.time &&
+          (exists(/databases/$(database)/documents/shipments/$(shipmentId)) ||
+            existsAfter(/databases/$(database)/documents/shipments/$(shipmentId)));
+        allow update, delete: if false;
+      }
+    }
+
+    // Goods Receipts & Discrepancy Reports (Phase 4)
+    match /goods_receipts/{receiptId} {
+      allow get: if isValidId(receiptId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['RECEIVED', 'DISCREPANCY_REPORTED'];
+      allow create: if isValidId(receiptId) && canReceiveGoods() && isValidGoodsReceipt(incoming()) &&
+        incoming().id == receiptId &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().warehouseId)) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+
+      match /items/{lineId} {
+        allow get: if isValidId(receiptId) && isValidId(lineId) && isSignedIn();
+        allow list: if isSignedIn() && resource.data.receiptId == receiptId;
+        allow create: if isValidId(receiptId) && isValidId(lineId) && canReceiveGoods() &&
+          isValidGoodsReceiptItem(incoming(), receiptId) &&
+          incoming().id == lineId &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/goods_receipts/$(receiptId));
+        allow update, delete: if false;
+      }
+    }
+
+    // Fixed Asset Register, Handover & Maintenance (Phase 5)
+    match /assets/{assetId} {
+      allow get: if isValidId(assetId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in [
+        'AVAILABLE', 'ASSIGNED', 'IN_USE', 'UNDER_MAINTENANCE', 'DAMAGED', 'LOST', 'DISPOSED'
+      ];
+      allow create: if isValidId(assetId) && isAssetOperator() && isValidAsset(incoming()) &&
+        incoming().id == assetId &&
+        incoming().createdByUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/branches/$(incoming().branchId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(assetId) && isAssetOperator() && isValidAsset(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().assetCode == existing().assetCode &&
+        incoming().serialNumber == existing().serialNumber &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'condition', 'status', 'branchId', 'branchName', 'regionId',
+          'departmentId', 'departmentName', 'warehouseId', 'locationLabel',
+          'custodianName', 'custodianEmail', 'warrantyUntil', 'warrantyProvider',
+          'documentRef', 'notes', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /asset_assignments/{assignmentId} {
+      allow get: if isValidId(assignmentId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.assignmentType in ['ASSIGN', 'TRANSFER', 'RETURN'];
+      allow create: if isValidId(assignmentId) && isAssetOperator() && isValidAssetAssignment(incoming()) &&
+        incoming().id == assignmentId &&
+        incoming().actorUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/assets/$(incoming().assetId)) &&
+        incoming().assignedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /maintenance_records/{recordId} {
+      allow get: if isValidId(recordId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
+      allow create: if isValidId(recordId) && isAssetOperator() && isValidMaintenanceRecord(incoming()) &&
+        incoming().id == recordId &&
+        incoming().status == 'SCHEDULED' &&
+        incoming().createdByUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/assets/$(incoming().assetId)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId) && isAssetOperator() && isValidMaintenanceRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ticketNo == existing().ticketNo &&
+        incoming().assetId == existing().assetId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        !(existing().status in ['COMPLETED', 'CANCELLED']) &&
+        (
+          (
+            existing().status == 'SCHEDULED' &&
+            incoming().status == 'IN_PROGRESS' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'technicianName', 'resolutionNotes', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().status in ['SCHEDULED', 'IN_PROGRESS'] &&
+            incoming().status == 'COMPLETED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'completedDate', 'technicianName', 'resolutionNotes',
+              'actualCost', 'completedByEmail', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().status in ['SCHEDULED', 'IN_PROGRESS'] &&
+            incoming().status == 'CANCELLED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'resolutionNotes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Operational Notifications & Broadcasts (Phase 6)
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn();
+      allow list: if isSignedIn() && resource.data.status in ['UNREAD', 'READ', 'RESOLVED'];
+      allow create: if isValidId(notifId) && isSignedIn() && isValidNotificationRecord(incoming()) &&
+        incoming().id == notifId &&
+        incoming().status == 'UNREAD' &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(notifId) && isSignedIn() && isValidNotificationRecord(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().title == existing().title &&
+        incoming().message == existing().message &&
+        incoming().category == existing().category &&
+        incoming().targetBranchId == existing().targetBranchId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().status in ['READ', 'RESOLVED'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acknowledgedByEmail', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Audit Logs (Append-only immutable audit trail)
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (isAdmin() || existing().actorUid == request.auth.uid);
+      allow list: if isSignedIn() && (isBootstrapAdminEmail() || resource.data.actorUid == request.auth.uid);
+      allow create: if isValidId(logId) && isSignedIn() && isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

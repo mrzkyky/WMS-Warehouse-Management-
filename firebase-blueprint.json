@@ -1,0 +1,1152 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registry of National and Super Administrators authorized for cross-branch system governance.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "roleId": { "type": "string", "enum": ["super_admin", "national_admin"] },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "roleId", "grantedBy", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Enterprise user profile with organizational scope and role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeId": { "type": "string", "maxLength": 40 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "roleId": {
+          "type": "string",
+          "enum": [
+            "super_admin",
+            "manager",
+            "spv",
+            "staff",
+            "viewer",
+            "national_admin",
+            "warehouse_manager",
+            "warehouse_staff",
+            "regional_manager",
+            "branch_manager",
+            "branch_supervisor",
+            "asset_officer",
+            "inventory_officer",
+            "auditor"
+          ]
+        },
+        "roleName": { "type": "string", "maxLength": 60 },
+        "regionId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "warehouseId": { "type": "string", "maxLength": 128 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE", "SUSPENDED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "employeeId",
+        "fullName",
+        "email",
+        "roleId",
+        "roleName",
+        "regionId",
+        "branchId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoleDefinition": {
+      "title": "RoleDefinition",
+      "description": "RBAC role definition and module permission matrix.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 60 },
+        "scopeLevel": { "type": "string", "enum": ["NATIONAL", "REGIONAL", "BRANCH", "WAREHOUSE"] },
+        "description": { "type": "string", "maxLength": 240 },
+        "modules": { "type": "array", "maxLength": 20 },
+        "canApprove": { "type": "boolean" },
+        "canMutateMaster": { "type": "boolean" },
+        "canAdjustStock": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "scopeLevel", "description", "modules", "canApprove", "canMutateMaster", "canAdjustStock", "status", "updatedAt"]
+    },
+    "UserInvitation": {
+      "title": "UserInvitation",
+      "description": "Pre-provisioned RBAC account invitation bound to a Google email prior to first sign-in.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "emailLower": { "type": "string", "maxLength": 120 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "employeeId": { "type": "string", "maxLength": 40 },
+        "roleId": {
+          "type": "string",
+          "enum": [
+            "super_admin",
+            "manager",
+            "spv",
+            "staff",
+            "viewer",
+            "national_admin",
+            "warehouse_manager",
+            "warehouse_staff",
+            "regional_manager",
+            "branch_manager",
+            "branch_supervisor",
+            "asset_officer",
+            "inventory_officer",
+            "auditor"
+          ]
+        },
+        "roleName": { "type": "string", "maxLength": 60 },
+        "regionId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 128 },
+        "warehouseId": { "type": "string", "maxLength": 128 },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["PENDING", "CLAIMED", "REVOKED"] },
+        "claimedUid": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "email",
+        "emailLower",
+        "fullName",
+        "employeeId",
+        "roleId",
+        "roleName",
+        "regionId",
+        "branchId",
+        "status",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Region": {
+      "title": "Region",
+      "description": "National operational territory grouping branches and regional warehouses.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 20 },
+        "name": { "type": "string", "maxLength": 100 },
+        "regionalDirector": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "regionalDirector", "status", "createdAt", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Head Office, Regional Office, Branch Office, or Operational Unit.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 24 },
+        "name": { "type": "string", "maxLength": 120 },
+        "orgType": { "type": "string", "enum": ["HEAD_OFFICE", "REGIONAL_OFFICE", "BRANCH_OFFICE", "OPERATIONAL_UNIT"] },
+        "regionId": { "type": "string", "maxLength": 64 },
+        "regionName": { "type": "string", "maxLength": 100 },
+        "city": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 240 },
+        "picName": { "type": "string", "maxLength": 100 },
+        "picPhone": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "orgType", "regionId", "regionName", "city", "address", "picName", "status", "createdAt", "updatedAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Departmental unit attached to a branch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 24 },
+        "name": { "type": "string", "maxLength": 100 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "headName": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "branchId", "headName", "status", "createdAt", "updatedAt"]
+    },
+    "Warehouse": {
+      "title": "Warehouse",
+      "description": "National, Regional, or Branch physical warehouse facility.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 24 },
+        "name": { "type": "string", "maxLength": 120 },
+        "warehouseType": { "type": "string", "enum": ["NATIONAL_WAREHOUSE", "REGIONAL_WAREHOUSE", "BRANCH_WAREHOUSE"] },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "regionId": { "type": "string", "maxLength": 64 },
+        "address": { "type": "string", "maxLength": 240 },
+        "managerName": { "type": "string", "maxLength": 100 },
+        "capacitySqm": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "MAINTENANCE", "INACTIVE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "warehouseType", "branchId", "branchName", "regionId", "address", "managerName", "capacitySqm", "status", "createdAt", "updatedAt"]
+    },
+    "WarehouseLocation": {
+      "title": "WarehouseLocation",
+      "description": "Granular storage bin, rack, aisle, and zone inside a warehouse.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "warehouseId": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "locationCode": { "type": "string", "maxLength": 40 },
+        "zone": { "type": "string", "maxLength": 40 },
+        "aisle": { "type": "string", "maxLength": 20 },
+        "rack": { "type": "string", "maxLength": 20 },
+        "bin": { "type": "string", "maxLength": 20 },
+        "capacityUnits": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "FULL", "LOCKED", "INACTIVE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "warehouseId", "branchId", "locationCode", "zone", "aisle", "rack", "bin", "capacityUnits", "status", "createdAt", "updatedAt"]
+    },
+    "ItemCategory": {
+      "title": "ItemCategory",
+      "description": "Classification category for operational inventory and fixed assets.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 20 },
+        "name": { "type": "string", "maxLength": 80 },
+        "categoryType": { "type": "string", "enum": ["INVENTORY", "ASSET", "BOTH"] },
+        "description": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "categoryType", "status", "createdAt"]
+    },
+    "ItemMaster": {
+      "title": "ItemMaster",
+      "description": "National SKU and material master catalog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sku": { "type": "string", "maxLength": 40 },
+        "itemCode": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 140 },
+        "categoryId": { "type": "string", "maxLength": 64 },
+        "categoryName": { "type": "string", "maxLength": 80 },
+        "brand": { "type": "string", "maxLength": 60 },
+        "specification": { "type": "string", "maxLength": 300 },
+        "unit": { "type": "string", "maxLength": 24 },
+        "minStock": { "type": "number" },
+        "maxStock": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "defaultStorageZone": { "type": "string", "maxLength": 40 },
+        "itemClass": { "type": "string", "enum": ["CONSUMABLE", "MATERIAL", "ASSET_TRACKED"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "DISCONTINUED", "ARCHIVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sku", "itemCode", "name", "categoryId", "categoryName", "brand", "unit", "minStock", "maxStock", "unitPrice", "itemClass", "status", "createdAt", "updatedAt"]
+    },
+    "InventoryBalance": {
+      "title": "InventoryBalance",
+      "description": "Warehouse-level SKU stock position derived from inventory ledger transactions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "warehouseId": { "type": "string", "maxLength": 64 },
+        "warehouseName": { "type": "string", "maxLength": 120 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "regionId": { "type": "string", "maxLength": 64 },
+        "itemId": { "type": "string", "maxLength": 64 },
+        "sku": { "type": "string", "maxLength": 40 },
+        "itemName": { "type": "string", "maxLength": 140 },
+        "categoryId": { "type": "string", "maxLength": 64 },
+        "unitPrice": { "type": "number" },
+        "qtyOnHand": { "type": "number" },
+        "qtyReserved": { "type": "number" },
+        "qtyDamaged": { "type": "number" },
+        "minStock": { "type": "number" },
+        "locationCode": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "warehouseId", "warehouseName", "branchId", "branchName", "regionId", "itemId", "sku", "itemName", "categoryId", "unitPrice", "qtyOnHand", "qtyReserved", "qtyDamaged", "minStock", "updatedAt"]
+    },
+    "InventoryTransaction": {
+      "title": "InventoryTransaction",
+      "description": "Immutable transaction-based inventory ledger entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "txType": {
+          "type": "string",
+          "enum": [
+            "OPENING_BALANCE",
+            "STOCK_IN",
+            "STOCK_OUT",
+            "ADJUSTMENT",
+            "TRANSFER_OUT",
+            "TRANSFER_IN",
+            "RESERVATION",
+            "RELEASE_RESERVATION",
+            "DAMAGE_WRITE_OFF"
+          ]
+        },
+        "warehouseId": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "itemId": { "type": "string", "maxLength": 64 },
+        "sku": { "type": "string", "maxLength": 40 },
+        "qtyDelta": { "type": "number" },
+        "balanceBefore": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "referenceNo": { "type": "string", "maxLength": 64 },
+        "reason": { "type": "string", "maxLength": 240 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "txType", "warehouseId", "branchId", "itemId", "sku", "qtyDelta", "balanceBefore", "balanceAfter", "referenceNo", "reason", "actorUid", "actorEmail", "createdAt"]
+    },
+    "StockTransfer": {
+      "title": "StockTransfer",
+      "description": "Inter-warehouse and inter-branch stock transfer order with reservation and receipt lifecycle.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transferNo": { "type": "string", "maxLength": 48 },
+        "fromWarehouseId": { "type": "string", "maxLength": 64 },
+        "fromWarehouseName": { "type": "string", "maxLength": 120 },
+        "fromBranchId": { "type": "string", "maxLength": 64 },
+        "toWarehouseId": { "type": "string", "maxLength": 64 },
+        "toWarehouseName": { "type": "string", "maxLength": 120 },
+        "toBranchId": { "type": "string", "maxLength": 64 },
+        "itemId": { "type": "string", "maxLength": 64 },
+        "sku": { "type": "string", "maxLength": 40 },
+        "itemName": { "type": "string", "maxLength": 140 },
+        "qty": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "IN_TRANSIT", "COMPLETED", "CANCELLED"] },
+        "notes": { "type": "string", "maxLength": 240 },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "requestedByEmail": { "type": "string", "maxLength": 160 },
+        "dispatchedByEmail": { "type": "string", "maxLength": 160 },
+        "receivedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "transferNo",
+        "fromWarehouseId",
+        "fromWarehouseName",
+        "fromBranchId",
+        "toWarehouseId",
+        "toWarehouseName",
+        "toBranchId",
+        "itemId",
+        "sku",
+        "itemName",
+        "qty",
+        "status",
+        "requestedByUid",
+        "requestedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StockOpname": {
+      "title": "StockOpname",
+      "description": "Physical cycle count / stock opname session header.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "opnameNo": { "type": "string", "maxLength": 48 },
+        "warehouseId": { "type": "string", "maxLength": 64 },
+        "warehouseName": { "type": "string", "maxLength": 120 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["DRAFT", "SUBMITTED", "RECONCILED"] },
+        "totalItemsCounted": { "type": "number" },
+        "totalVarianceUnits": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "reconciledByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "opnameNo",
+        "warehouseId",
+        "warehouseName",
+        "branchId",
+        "status",
+        "totalItemsCounted",
+        "totalVarianceUnits",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StockOpnameItem": {
+      "title": "StockOpnameItem",
+      "description": "Individual SKU count line inside a stock opname session.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "opnameId": { "type": "string", "maxLength": 128 },
+        "warehouseId": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "itemId": { "type": "string", "maxLength": 64 },
+        "sku": { "type": "string", "maxLength": 40 },
+        "itemName": { "type": "string", "maxLength": 140 },
+        "systemQty": { "type": "number" },
+        "physicalQty": { "type": "number" },
+        "varianceQty": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "opnameId", "warehouseId", "branchId", "itemId", "sku", "itemName", "systemQty", "physicalQty", "varianceQty", "updatedAt"]
+    },
+    "ApprovalWorkflow": {
+      "title": "ApprovalWorkflow",
+      "description": "Configurable multi-tier organizational approval pipeline.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "steps": { "type": "array", "maxLength": 6 },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "updatedByEmail": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "steps", "status", "updatedByEmail", "updatedAt"]
+    },
+    "StockRequest": {
+      "title": "StockRequest",
+      "description": "Branch material/stock requisition header tracked across multi-level approval and fulfillment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestNo": { "type": "string", "maxLength": 48 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "regionId": { "type": "string", "maxLength": 64 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "departmentName": { "type": "string", "maxLength": 100 },
+        "targetWarehouseId": { "type": "string", "maxLength": 64 },
+        "targetWarehouseName": { "type": "string", "maxLength": 120 },
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "requesterName": { "type": "string", "maxLength": 120 },
+        "requesterEmail": { "type": "string", "maxLength": 160 },
+        "priority": { "type": "string", "enum": ["LOW", "NORMAL", "HIGH", "URGENT"] },
+        "status": {
+          "type": "string",
+          "enum": [
+            "DRAFT",
+            "SUBMITTED",
+            "UNDER_REVIEW",
+            "REVISION_REQUIRED",
+            "APPROVED",
+            "PARTIALLY_APPROVED",
+            "REJECTED",
+            "PROCESSING",
+            "READY_TO_SHIP",
+            "SHIPPED",
+            "COMPLETED",
+            "CANCELLED"
+          ]
+        },
+        "reason": { "type": "string", "maxLength": 400 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "totalLines": { "type": "number" },
+        "totalRequestedQty": { "type": "number" },
+        "totalApprovedQty": { "type": "number" },
+        "approvalChainRoles": { "type": "array", "maxLength": 6 },
+        "currentStepIndex": { "type": "number" },
+        "currentApproverRole": { "type": "string", "maxLength": 40 },
+        "lastDecisionNotes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "requestNo",
+        "branchId",
+        "branchName",
+        "regionId",
+        "departmentId",
+        "departmentName",
+        "targetWarehouseId",
+        "targetWarehouseName",
+        "requesterUid",
+        "requesterName",
+        "requesterEmail",
+        "priority",
+        "status",
+        "reason",
+        "totalLines",
+        "totalRequestedQty",
+        "totalApprovedQty",
+        "approvalChainRoles",
+        "currentStepIndex",
+        "currentApproverRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StockRequestItem": {
+      "title": "StockRequestItem",
+      "description": "Requested SKU line item inside a branch request.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "itemId": { "type": "string", "maxLength": 64 },
+        "sku": { "type": "string", "maxLength": 40 },
+        "itemName": { "type": "string", "maxLength": 140 },
+        "unit": { "type": "string", "maxLength": 24 },
+        "requestedQty": { "type": "number" },
+        "approvedQty": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "requestId", "itemId", "sku", "itemName", "unit", "requestedQty", "approvedQty", "updatedAt"]
+    },
+    "ApprovalRecord": {
+      "title": "ApprovalRecord",
+      "description": "Immutable approval tier decision history record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "stepOrder": { "type": "number" },
+        "stepLabel": { "type": "string", "maxLength": 80 },
+        "approverRole": { "type": "string", "maxLength": 40 },
+        "decision": {
+          "type": "string",
+          "enum": ["SUBMITTED", "APPROVED", "PARTIALLY_APPROVED", "REVISION_REQUIRED", "REJECTED", "CANCELLED"]
+        },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "decidedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "requestId",
+        "stepOrder",
+        "stepLabel",
+        "approverRole",
+        "decision",
+        "actorUid",
+        "actorName",
+        "actorEmail",
+        "notes",
+        "decidedAt"
+      ]
+    },
+    "DistributionOrder": {
+      "title": "DistributionOrder",
+      "description": "Warehouse distribution order (DO) & Surat Jalan reserving source stock for approved requests or direct dispatch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "doNo": { "type": "string", "maxLength": 48 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "requestNo": { "type": "string", "maxLength": 48 },
+        "fromWarehouseId": { "type": "string", "maxLength": 64 },
+        "fromWarehouseName": { "type": "string", "maxLength": 120 },
+        "fromBranchId": { "type": "string", "maxLength": 64 },
+        "toWarehouseId": { "type": "string", "maxLength": 64 },
+        "toWarehouseName": { "type": "string", "maxLength": 120 },
+        "toBranchId": { "type": "string", "maxLength": 64 },
+        "toBranchName": { "type": "string", "maxLength": 120 },
+        "suratJalanNo": { "type": "string", "maxLength": 48 },
+        "packingListNo": { "type": "string", "maxLength": 48 },
+        "status": {
+          "type": "string",
+          "enum": ["ISSUED", "PICKING", "PACKED", "SHIPPED", "DELIVERED", "CANCELLED"]
+        },
+        "totalLines": { "type": "number" },
+        "totalQty": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "issuedByUid": { "type": "string", "maxLength": 128 },
+        "issuedByEmail": { "type": "string", "maxLength": 160 },
+        "pickedByEmail": { "type": "string", "maxLength": 160 },
+        "packedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "doNo",
+        "fromWarehouseId",
+        "fromWarehouseName",
+        "fromBranchId",
+        "toWarehouseId",
+        "toWarehouseName",
+        "toBranchId",
+        "toBranchName",
+        "suratJalanNo",
+        "status",
+        "totalLines",
+        "totalQty",
+        "issuedByUid",
+        "issuedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DistributionItem": {
+      "title": "DistributionItem",
+      "description": "Allocated SKU line item inside a Distribution Order for picking and packing by bin location.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "doId": { "type": "string", "maxLength": 128 },
+        "itemId": { "type": "string", "maxLength": 64 },
+        "sku": { "type": "string", "maxLength": 40 },
+        "itemName": { "type": "string", "maxLength": 140 },
+        "unit": { "type": "string", "maxLength": 24 },
+        "locationCode": { "type": "string", "maxLength": 40 },
+        "allocatedQty": { "type": "number" },
+        "pickedQty": { "type": "number" },
+        "packedQty": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "doId",
+        "itemId",
+        "sku",
+        "itemName",
+        "unit",
+        "locationCode",
+        "allocatedQty",
+        "pickedQty",
+        "packedQty",
+        "updatedAt"
+      ]
+    },
+    "Shipment": {
+      "title": "Shipment",
+      "description": "Expedition dispatch record with tracking number, courier, driver info, and transit status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shipmentNo": { "type": "string", "maxLength": 48 },
+        "doId": { "type": "string", "maxLength": 128 },
+        "doNo": { "type": "string", "maxLength": 48 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "suratJalanNo": { "type": "string", "maxLength": 48 },
+        "fromWarehouseId": { "type": "string", "maxLength": 64 },
+        "fromWarehouseName": { "type": "string", "maxLength": 120 },
+        "fromBranchId": { "type": "string", "maxLength": 64 },
+        "toWarehouseId": { "type": "string", "maxLength": 64 },
+        "toWarehouseName": { "type": "string", "maxLength": 120 },
+        "toBranchId": { "type": "string", "maxLength": 64 },
+        "toBranchName": { "type": "string", "maxLength": 120 },
+        "carrierName": { "type": "string", "maxLength": 100 },
+        "trackingNo": { "type": "string", "maxLength": 64 },
+        "driverName": { "type": "string", "maxLength": 100 },
+        "vehiclePlate": { "type": "string", "maxLength": 24 },
+        "estimatedArrival": { "type": "string", "maxLength": 40 },
+        "status": {
+          "type": "string",
+          "enum": ["READY", "DISPATCHED", "IN_TRANSIT", "ARRIVED", "DELIVERED", "ISSUE_REPORTED"]
+        },
+        "totalQty": { "type": "number" },
+        "dispatchedByUid": { "type": "string", "maxLength": 128 },
+        "dispatchedByEmail": { "type": "string", "maxLength": 160 },
+        "receivedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "shipmentNo",
+        "doId",
+        "doNo",
+        "suratJalanNo",
+        "fromWarehouseId",
+        "fromWarehouseName",
+        "fromBranchId",
+        "toWarehouseId",
+        "toWarehouseName",
+        "toBranchId",
+        "toBranchName",
+        "carrierName",
+        "trackingNo",
+        "status",
+        "totalQty",
+        "dispatchedByUid",
+        "dispatchedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShipmentEvent": {
+      "title": "ShipmentEvent",
+      "description": "Immutable shipment tracking timeline checkpoint event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shipmentId": { "type": "string", "maxLength": 128 },
+        "eventType": {
+          "type": "string",
+          "enum": ["DISPATCHED", "IN_TRANSIT", "ARRIVED", "DELIVERED", "ISSUE_REPORTED"]
+        },
+        "location": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 240 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "eventAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shipmentId", "eventType", "location", "description", "actorUid", "actorEmail", "eventAt"]
+    },
+    "GoodsReceipt": {
+      "title": "GoodsReceipt",
+      "description": "Branch goods receiving or warehouse dock inbound confirmation with discrepancy reporting.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptNo": { "type": "string", "maxLength": 48 },
+        "receiptType": { "type": "string", "enum": ["BRANCH_DISTRIBUTION", "WAREHOUSE_INBOUND"] },
+        "doId": { "type": "string", "maxLength": 128 },
+        "doNo": { "type": "string", "maxLength": 48 },
+        "shipmentId": { "type": "string", "maxLength": 128 },
+        "shipmentNo": { "type": "string", "maxLength": 48 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "warehouseId": { "type": "string", "maxLength": 64 },
+        "warehouseName": { "type": "string", "maxLength": 120 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "sourceRefNo": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["RECEIVED", "DISCREPANCY_REPORTED"] },
+        "totalExpectedQty": { "type": "number" },
+        "totalReceivedQty": { "type": "number" },
+        "totalDamagedQty": { "type": "number" },
+        "discrepancyNotes": { "type": "string", "maxLength": 300 },
+        "receivedByUid": { "type": "string", "maxLength": 128 },
+        "receivedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "receiptNo",
+        "receiptType",
+        "warehouseId",
+        "warehouseName",
+        "branchId",
+        "sourceRefNo",
+        "status",
+        "totalExpectedQty",
+        "totalReceivedQty",
+        "totalDamagedQty",
+        "receivedByUid",
+        "receivedByEmail",
+        "createdAt"
+      ]
+    },
+    "GoodsReceiptItem": {
+      "title": "GoodsReceiptItem",
+      "description": "Received vs damaged/shortage line item inside a goods receipt.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptId": { "type": "string", "maxLength": 128 },
+        "itemId": { "type": "string", "maxLength": 64 },
+        "sku": { "type": "string", "maxLength": 40 },
+        "itemName": { "type": "string", "maxLength": 140 },
+        "unit": { "type": "string", "maxLength": 24 },
+        "expectedQty": { "type": "number" },
+        "receivedQty": { "type": "number" },
+        "damagedQty": { "type": "number" },
+        "conditionNotes": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "receiptId",
+        "itemId",
+        "sku",
+        "itemName",
+        "unit",
+        "expectedQty",
+        "receivedQty",
+        "damagedQty",
+        "createdAt"
+      ]
+    },
+    "Asset": {
+      "title": "Asset",
+      "description": "Enterprise fixed asset with unique Asset Code, serial number, QR payload, warranty, custodian, and lifecycle state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assetCode": { "type": "string", "maxLength": 48 },
+        "name": { "type": "string", "maxLength": 140 },
+        "categoryId": { "type": "string", "maxLength": 64 },
+        "categoryName": { "type": "string", "maxLength": 80 },
+        "brand": { "type": "string", "maxLength": 60 },
+        "model": { "type": "string", "maxLength": 80 },
+        "serialNumber": { "type": "string", "maxLength": 80 },
+        "qrPayload": { "type": "string", "maxLength": 240 },
+        "purchaseDate": { "type": "string", "maxLength": 20 },
+        "purchasePrice": { "type": "number" },
+        "condition": { "type": "string", "enum": ["GOOD", "FAIR", "POOR", "DAMAGED"] },
+        "status": {
+          "type": "string",
+          "enum": ["AVAILABLE", "ASSIGNED", "IN_USE", "UNDER_MAINTENANCE", "DAMAGED", "LOST", "DISPOSED"]
+        },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "regionId": { "type": "string", "maxLength": 64 },
+        "departmentId": { "type": "string", "maxLength": 64 },
+        "departmentName": { "type": "string", "maxLength": 100 },
+        "warehouseId": { "type": "string", "maxLength": 64 },
+        "locationLabel": { "type": "string", "maxLength": 120 },
+        "custodianName": { "type": "string", "maxLength": 120 },
+        "custodianEmail": { "type": "string", "maxLength": 160 },
+        "warrantyUntil": { "type": "string", "maxLength": 20 },
+        "warrantyProvider": { "type": "string", "maxLength": 100 },
+        "documentRef": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "assetCode",
+        "name",
+        "categoryId",
+        "categoryName",
+        "brand",
+        "model",
+        "serialNumber",
+        "qrPayload",
+        "purchaseDate",
+        "purchasePrice",
+        "condition",
+        "status",
+        "branchId",
+        "branchName",
+        "regionId",
+        "locationLabel",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AssetAssignment": {
+      "title": "AssetAssignment",
+      "description": "Immutable asset handover, transfer, or return log (BAST) recording location and custodian changes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "handoverNo": { "type": "string", "maxLength": 48 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetCode": { "type": "string", "maxLength": 48 },
+        "assetName": { "type": "string", "maxLength": 140 },
+        "serialNumber": { "type": "string", "maxLength": 80 },
+        "assignmentType": { "type": "string", "enum": ["ASSIGN", "TRANSFER", "RETURN"] },
+        "fromBranchId": { "type": "string", "maxLength": 64 },
+        "fromBranchName": { "type": "string", "maxLength": 120 },
+        "toBranchId": { "type": "string", "maxLength": 64 },
+        "toBranchName": { "type": "string", "maxLength": 120 },
+        "toDepartmentId": { "type": "string", "maxLength": 64 },
+        "toDepartmentName": { "type": "string", "maxLength": 100 },
+        "toWarehouseId": { "type": "string", "maxLength": 64 },
+        "toLocationLabel": { "type": "string", "maxLength": 120 },
+        "fromCustodian": { "type": "string", "maxLength": 120 },
+        "toCustodian": { "type": "string", "maxLength": 120 },
+        "toCustodianEmail": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "assignedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "handoverNo",
+        "assetId",
+        "assetCode",
+        "assetName",
+        "serialNumber",
+        "assignmentType",
+        "fromBranchId",
+        "fromBranchName",
+        "toBranchId",
+        "toBranchName",
+        "toLocationLabel",
+        "toCustodian",
+        "actorUid",
+        "actorEmail",
+        "assignedAt"
+      ]
+    },
+    "MaintenanceRecord": {
+      "title": "MaintenanceRecord",
+      "description": "Preventive, calibration, inspection, and repair maintenance ticket for fixed assets.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketNo": { "type": "string", "maxLength": 48 },
+        "assetId": { "type": "string", "maxLength": 128 },
+        "assetCode": { "type": "string", "maxLength": 48 },
+        "assetName": { "type": "string", "maxLength": 140 },
+        "serialNumber": { "type": "string", "maxLength": 80 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "branchName": { "type": "string", "maxLength": 120 },
+        "maintenanceType": { "type": "string", "enum": ["PREVENTIVE", "REPAIR", "CALIBRATION", "INSPECTION"] },
+        "priority": { "type": "string", "enum": ["LOW", "NORMAL", "HIGH", "URGENT"] },
+        "scheduledDate": { "type": "string", "maxLength": 20 },
+        "completedDate": { "type": "string", "maxLength": 20 },
+        "vendorName": { "type": "string", "maxLength": 120 },
+        "technicianName": { "type": "string", "maxLength": 100 },
+        "issueDescription": { "type": "string", "maxLength": 300 },
+        "resolutionNotes": { "type": "string", "maxLength": 300 },
+        "estimatedCost": { "type": "number" },
+        "actualCost": { "type": "number" },
+        "status": { "type": "string", "enum": ["SCHEDULED", "IN_PROGRESS", "COMPLETED", "CANCELLED"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "completedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ticketNo",
+        "assetId",
+        "assetCode",
+        "assetName",
+        "serialNumber",
+        "branchId",
+        "branchName",
+        "maintenanceType",
+        "priority",
+        "scheduledDate",
+        "vendorName",
+        "issueDescription",
+        "estimatedCost",
+        "actualCost",
+        "status",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NotificationRecord": {
+      "title": "NotificationRecord",
+      "description": "Persistent enterprise operational alert or broadcast notification with acknowledgement state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 400 },
+        "severity": { "type": "string", "enum": ["INFO", "WARNING", "CRITICAL"] },
+        "category": { "type": "string", "enum": ["STOCK", "APPROVAL", "SHIPMENT", "ASSET", "SYSTEM"] },
+        "targetBranchId": { "type": "string", "maxLength": 64 },
+        "linkModule": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["UNREAD", "READ", "RESOLVED"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "acknowledgedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "message",
+        "severity",
+        "category",
+        "targetBranchId",
+        "linkModule",
+        "status",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable enterprise audit trail for every system mutation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "module": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "SOFT_DELETE", "ROLE_CHANGE", "STOCK_TX", "BOOTSTRAP"] },
+        "entityType": { "type": "string", "maxLength": 40 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "summary": { "type": "string", "maxLength": 240 },
+        "beforeSummary": { "type": "string", "maxLength": 400 },
+        "afterSummary": { "type": "string", "maxLength": 400 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "module", "action", "entityType", "entityId", "branchId", "summary", "actorUid", "actorEmail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized Super Admin and National Admin UIDs."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Enterprise user profiles with RBAC role and organizational branch/warehouse scope."
+    },
+    "/user_invitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/UserInvitation" },
+      "description": "Pre-provisioned RBAC account invitations claimed automatically on first Google sign-in."
+    },
+    "/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/RoleDefinition" },
+      "description": "Enterprise RBAC role definitions and permission flags."
+    },
+    "/regions/{regionId}": {
+      "schema": { "$ref": "#/entities/Region" },
+      "description": "National geographical regions."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Head office, regional offices, branch offices, and operational units."
+    },
+    "/departments/{departmentId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "Organizational departments inside branches."
+    },
+    "/warehouses/{warehouseId}": {
+      "schema": { "$ref": "#/entities/Warehouse" },
+      "description": "Physical warehouses (National, Regional, Branch)."
+    },
+    "/warehouse_locations/{locationId}": {
+      "schema": { "$ref": "#/entities/WarehouseLocation" },
+      "description": "Warehouse storage locations (zone, aisle, rack, bin)."
+    },
+    "/item_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/ItemCategory" },
+      "description": "Item and asset classification categories."
+    },
+    "/items/{itemId}": {
+      "schema": { "$ref": "#/entities/ItemMaster" },
+      "description": "National SKU and material master catalog."
+    },
+    "/inventory_balances/{balanceId}": {
+      "schema": { "$ref": "#/entities/InventoryBalance" },
+      "description": "Real-time warehouse stock balance per SKU."
+    },
+    "/inventory_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/InventoryTransaction" },
+      "description": "Append-only inventory transaction ledger."
+    },
+    "/stock_transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/StockTransfer" },
+      "description": "Inter-warehouse and inter-branch stock transfer orders."
+    },
+    "/stock_opnames/{opnameId}": {
+      "schema": { "$ref": "#/entities/StockOpname" },
+      "description": "Physical stock opname sessions."
+    },
+    "/stock_opnames/{opnameId}/items/{lineId}": {
+      "schema": { "$ref": "#/entities/StockOpnameItem" },
+      "description": "Counted SKU lines within a stock opname session."
+    },
+    "/approval_workflows/{workflowId}": {
+      "schema": { "$ref": "#/entities/ApprovalWorkflow" },
+      "description": "Configurable multi-level approval workflow chains."
+    },
+    "/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/StockRequest" },
+      "description": "Branch stock/material requests and multi-tier approval state."
+    },
+    "/requests/{requestId}/items/{lineId}": {
+      "schema": { "$ref": "#/entities/StockRequestItem" },
+      "description": "Requested and approved SKU lines inside a stock request."
+    },
+    "/requests/{requestId}/approvals/{approvalId}": {
+      "schema": { "$ref": "#/entities/ApprovalRecord" },
+      "description": "Immutable approval timeline and decision notes per tier."
+    },
+    "/distribution_orders/{doId}": {
+      "schema": { "$ref": "#/entities/DistributionOrder" },
+      "description": "Distribution Orders (DO) & Surat Jalan for warehouse fulfillment."
+    },
+    "/distribution_orders/{doId}/items/{lineId}": {
+      "schema": { "$ref": "#/entities/DistributionItem" },
+      "description": "Picking and packing line items per bin location within a DO."
+    },
+    "/shipments/{shipmentId}": {
+      "schema": { "$ref": "#/entities/Shipment" },
+      "description": "Outbound shipment tracking records with expedition resi and ETA."
+    },
+    "/shipments/{shipmentId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/ShipmentEvent" },
+      "description": "Immutable expedition transit timeline checkpoints."
+    },
+    "/goods_receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/GoodsReceipt" },
+      "description": "Goods receiving confirmations and discrepancy reports."
+    },
+    "/goods_receipts/{receiptId}/items/{lineId}": {
+      "schema": { "$ref": "#/entities/GoodsReceiptItem" },
+      "description": "Line-level received vs damaged quantities inside a goods receipt."
+    },
+    "/assets/{assetId}": {
+      "schema": { "$ref": "#/entities/Asset" },
+      "description": "Enterprise fixed asset register with QR payload, warranty, and lifecycle tracking."
+    },
+    "/asset_assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/AssetAssignment" },
+      "description": "Append-only handover and transfer history (BAST) for assets."
+    },
+    "/maintenance_records/{recordId}": {
+      "schema": { "$ref": "#/entities/MaintenanceRecord" },
+      "description": "Preventive and repair maintenance tickets and cost history."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationRecord" },
+      "description": "Persistent operational alerts, acknowledgements, and broadcast notices."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only system audit trail."
+    }
+  }
+}
