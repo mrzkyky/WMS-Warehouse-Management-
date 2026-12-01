@@ -1,8 +1,11 @@
 node_modules
 dist
 dev-dist
+coverage
 .git
+.DS_Store
 .env
 .env.*
 !.env.example
 *.log
+server.js

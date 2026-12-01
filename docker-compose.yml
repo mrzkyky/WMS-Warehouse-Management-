@@ -1,0 +1,21 @@
+services:
+  wms-pusat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: wms-pusat:latest
+    container_name: wms-pusat
+    ports:
+      - "${PORT:-3000}:3000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"

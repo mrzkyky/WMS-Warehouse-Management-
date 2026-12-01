@@ -21,15 +21,37 @@
    ```
 2. Confirm `firestore.indexes.json` composite indexes show **Enabled** in the Firebase Console before high-volume branch onboarding.
 
-## 3. Containerized Production Deployment (Docker / Cloud Run)
-Build and run the production Nginx + PWA image on port `3000`:
+## 3. Containerized Production Deployment (Docker & Log Monitoring)
+Setelah `git clone`, jalankan aplikasi langsung menggunakan Docker Compose:
+```bash
+git clone <REPO_URL>
+cd <REPO_DIR>
+docker compose up -d --build
+```
+Atau tanpa Docker Compose:
 ```bash
 docker build -t wms-pusat:latest .
 docker run -d --name wms-pusat -p 3000:3000 --restart unless-stopped wms-pusat:latest
 ```
+
+### Monitoring Logs via `docker logs`
+Seluruh startup banner, access log HTTP, dan error log Nginx dikirim langsung ke `stdout`/`stderr` (dengan rotasi `json-file` maks 10MB x 5 file, dan `/healthz` dikecualikan agar log tetap bersih):
+```bash
+# Live streaming logs
+docker logs -f wms-pusat
+
+# 100 baris log terakhir + follow
+docker logs --tail 100 -f wms-pusat
+
+# Cek status health container
+docker ps
+curl -s http://localhost:3000/healthz
+```
+
 Notes:
 - `sw.js` is served with `Cache-Control: no-cache, no-store, must-revalidate` so field devices immediately pick up new PWA releases.
 - Static assets under `/assets/` use `immutable` 1-year caching.
+- Jika menjalankan Docker di domain/IP server baru, pastikan domain/hostname tersebut ditambahkan di **Firebase Console -> Authentication -> Settings -> Authorized domains** agar login Google OAuth berjalan.
 
 ## 4. Backup & Disaster Recovery Procedure
 1. **Scheduled Snapshot Export**:
