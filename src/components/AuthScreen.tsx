@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
-import { ArrowRight, Building2, Layers, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Building2, Layers, ShieldCheck, Zap } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 import { PWAInstallButton } from './PWAControls';
 
@@ -18,6 +18,11 @@ export const AuthScreen: React.FC = () => {
       setErrorMsg(msg);
       setLoading(false);
     }
+  };
+
+  const handleStandaloneLogin = () => {
+    localStorage.setItem('wms_standalone_mode', 'true');
+    window.location.reload();
   };
 
   return (
@@ -74,7 +79,7 @@ export const AuthScreen: React.FC = () => {
               </div>
             )}
 
-            <div className="mt-8">
+            <div className="mt-8 space-y-3">
               <button
                 type="button"
                 onClick={handleSignIn}
@@ -84,8 +89,18 @@ export const AuthScreen: React.FC = () => {
                 <span>{loading ? 'Menghubungkan Akun...' : 'Masuk dengan Google Workspace'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
-              <p className="mt-3 text-xs text-slate-500">
-                Gunakan akun email perusahaan terverifikasi untuk mengakses workspace sesuai hak akses Anda.
+
+              <button
+                type="button"
+                onClick={handleStandaloneLogin}
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-slate-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors cursor-pointer"
+              >
+                <Zap className="w-4 h-4 text-emerald-600" />
+                <span>Masuk Instan (Standalone / Tanpa Firebase)</span>
+              </button>
+
+              <p className="mt-2 text-[11px] text-slate-500 text-center">
+                Gunakan mode Standalone untuk server lokal/Docker tanpa konfigurasi OAuth domain.
               </p>
             </div>
           </div>

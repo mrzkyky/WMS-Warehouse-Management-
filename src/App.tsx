@@ -130,6 +130,32 @@ const WorkspaceShell: React.FC = () => {
   });
 
   useEffect(() => {
+    const isStandalone = localStorage.getItem('wms_standalone_mode') === 'true';
+    if (isStandalone) {
+      const mockUser = {
+        uid: 'standalone_admin_001',
+        email: 'opsflowmg@gmail.com',
+        emailVerified: true,
+        displayName: 'Super Admin Standalone',
+        providerData: [],
+      } as unknown as User;
+      const mockProfile: UserProfile = {
+        uid: 'standalone_admin_001',
+        employeeId: 'EMP-HQ-001',
+        fullName: 'Super Admin Standalone',
+        email: 'opsflowmg@gmail.com',
+        roleId: 'super_admin',
+        roleName: 'Super Admin',
+        regionId: 'REG_NATIONAL',
+        branchId: 'BR_HO_JKT',
+        status: 'ACTIVE',
+      };
+      setFirebaseUser(mockUser);
+      setAuthProfile(mockProfile);
+      setAuthReady(true);
+      return;
+    }
+
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user) {
@@ -815,7 +841,14 @@ const WorkspaceShell: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => signOut(auth)}
+              onClick={async () => {
+                if (localStorage.getItem('wms_standalone_mode') === 'true') {
+                  localStorage.removeItem('wms_standalone_mode');
+                  window.location.reload();
+                } else {
+                  await signOut(auth);
+                }
+              }}
               className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
