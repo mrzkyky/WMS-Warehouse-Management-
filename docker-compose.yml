@@ -6,7 +6,7 @@ services:
     image: wms-pusat:latest
     container_name: wms-pusat
     ports:
-      - "${PORT:-3000}:3000"
+      - "3088:3000"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
